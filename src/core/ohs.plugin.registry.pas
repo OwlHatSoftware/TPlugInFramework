@@ -187,13 +187,14 @@ type
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
-  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore)
+  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
     FInfoValue: string;
     FNamesValue: string;
     FStoreValue: string;
+    FWriteResult: string;
   public
     constructor Create(aRegistry: TOhsUIRegistry; const aName: string);
     procedure Detach;
@@ -228,6 +229,9 @@ type
     // IOhsStore
     function GetValue(aKey: POhsChar): POhsChar; stdcall;
     function SetValue(aKey, aJson: POhsChar): LongBool; stdcall;
+    // IOhsDataWrite
+    function WriteRecords(aRecordSet, aChange: POhsChar): POhsChar; stdcall;
+    function SetKeyOptions(aKey: POhsChar; aOptions: Integer): LongBool; stdcall;
     property Name: string read FName write FName;
     property Registry: TOhsUIRegistry read FRegistry;
   end;
@@ -1100,6 +1104,31 @@ begin
   if FRegistry<>nil then
     try
       Result:=FRegistry.Data.StoreValue(OhsStr(aKey),OhsStr(aJson));
+    except
+      Result:=False;
+    end;
+end;
+
+function TOhsPluginSite.WriteRecords(aRecordSet, aChange: POhsChar): POhsChar; stdcall;
+begin
+  if FRegistry=nil then
+    FWriteResult:='the plugin is unloaded'
+  else
+    try
+      FWriteResult:=FRegistry.Data.WriteRecords(OhsStr(aRecordSet),OhsStr(aChange));
+    except
+      on E: Exception do
+        FWriteResult:=E.Message;
+    end;
+  Result:=POhsChar(FWriteResult);
+end;
+
+function TOhsPluginSite.SetKeyOptions(aKey: POhsChar; aOptions: Integer): LongBool; stdcall;
+begin
+  Result:=False;
+  if FRegistry<>nil then
+    try
+      Result:=FRegistry.Data.SetKeyOptions(OhsStr(aKey),aOptions);
     except
       Result:=False;
     end;

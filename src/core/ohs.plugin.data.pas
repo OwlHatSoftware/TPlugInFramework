@@ -103,6 +103,10 @@ type
   TOhsStoreGetEvent = function(const aKey: string): string of object;
   // Sets aKey to aJson ('' removes it); '' when done, or why not
   TOhsStoreSetEvent = function(const aKey, aJson: string): string of object;
+  // Changes records of aRecordSet as aChange (JSON) says; '' when done, or why not
+  TOhsWriteEvent = function(const aRecordSet, aChange: string): string of object;
+  // Sets OHS_KEY_* options of a key of the store; '' when done, or why not
+  TOhsKeyOptionsEvent = function(const aKey: string; aOptions: Integer): string of object;
 
   TOhsDataRegistry = class
   private
@@ -116,6 +120,8 @@ type
     FOnLog: TOhsDataLogEvent;
     FOnGetValue: TOhsStoreGetEvent;
     FOnSetValue: TOhsStoreSetEvent;
+    FOnWrite: TOhsWriteEvent;
+    FOnKeyOptions: TOhsKeyOptionsEvent;
     function GetFieldCount: Integer;
     function GetField(aIndex: Integer): TOhsField;
     procedure Log(const aText: string);
@@ -140,6 +146,9 @@ type
     // The store of the document: '' and False without OnGetValue and OnSetValue
     function StoredValue(const aKey: string): string;
     function StoreValue(const aKey, aJson: string): Boolean;
+    // Changes of records: '' when done, otherwise why not (also when the host takes none)
+    function WriteRecords(const aRecordSet, aChange: string): string;
+    function SetKeyOptions(const aKey: string; aOptions: Integer): Boolean;
     property Version: Integer read FVersion;
     property FieldCount: Integer read GetFieldCount;
     property Fields[aIndex: Integer]: TOhsField read GetField;
@@ -151,6 +160,8 @@ type
     property OnLog: TOhsDataLogEvent read FOnLog write FOnLog;
     property OnGetValue: TOhsStoreGetEvent read FOnGetValue write FOnGetValue;
     property OnSetValue: TOhsStoreSetEvent read FOnSetValue write FOnSetValue;
+    property OnWrite: TOhsWriteEvent read FOnWrite write FOnWrite;
+    property OnKeyOptions: TOhsKeyOptionsEvent read FOnKeyOptions write FOnKeyOptions;
   end;
 
 // A number as record sets write it: a point for decimals, no thousands
@@ -719,6 +730,41 @@ begin
   Result:=lWhyNot='';
   if not Result then
     Log(Format('Cannot keep %s: %s',[aKey,lWhyNot]));
+end;
+
+function TOhsDataRegistry.WriteRecords(const aRecordSet, aChange: string): string;
+begin
+  if not Assigned(FOnWrite) then
+    Result:='the host takes no changes'
+  else
+    try
+      Result:=FOnWrite(aRecordSet,aChange);
+    except
+      on E: Exception do
+        Result:=E.Message;
+    end;
+  if Result<>'' then
+    Log(Format('Cannot change %s: %s',[aRecordSet,Result]));
+end;
+
+function TOhsDataRegistry.SetKeyOptions(const aKey: string; aOptions: Integer): Boolean;
+var
+  lWhyNot: string;
+begin
+  if not Assigned(FOnKeyOptions) then
+    lWhyNot:='the host keeps no values'
+  else if Trim(aKey)='' then
+    lWhyNot:='a key is needed'
+  else
+    try
+      lWhyNot:=FOnKeyOptions(aKey,aOptions);
+    except
+      on E: Exception do
+        lWhyNot:=E.Message;
+    end;
+  Result:=lWhyNot='';
+  if not Result then
+    Log(Format('Cannot set the options of %s: %s',[aKey,lWhyNot]));
 end;
 
 end.

@@ -44,6 +44,7 @@
     if Supports(aHost, IOhsDataAccess, lData) then ...
     if Supports(aHost, IOhsFields, lFields) then ...
     if Supports(aHost, IOhsStore, lStore) then ...
+    if Supports(aHost, IOhsDataWrite, lWrite) then ...
 
   IOhsDataAccess opens record sets by name ('activities', 'resources', ...): tables
   of text and numbers, a copy of the moment they were opened. Which record sets there
@@ -52,7 +53,8 @@
   with its own fields, so it can be a column, and be filtered, sorted and reported on.
   Both are read only: a plugin changes nothing through them. IOhsStore keeps values of a
   plugin's own (JSON by key) in the host's document, such as a project file; setting
-  one is an edit of the document. }
+  one is an edit of the document. IOhsDataWrite changes the host's records, each change
+  one edit, by the rules the host has for them. }
 unit ohs.plugin.api;
 
 {$IFDEF FPC}
@@ -150,6 +152,9 @@ const
   OHS_VALUE_NUMBER     = 1;
   OHS_VALUE_DATE       = 2;
   OHS_VALUE_BOOLEAN    = 3;
+
+  // Options of a key of IOhsStore (IOhsDataWrite.SetKeyOptions), a set of flags
+  OHS_KEY_PROGRESS     = 1; // progress: not kept when the document is the template of a new one
 
 type
   POhsChar = PAnsiChar; // always UTF-8
@@ -338,6 +343,18 @@ type
     // Sets aKey to the JSON text aJson, '' to remove it, as one edit the user can undo.
     // False when the host refuses: not JSON, or a key of the host.
     function SetValue(aKey, aJson: POhsChar): LongBool; stdcall;
+  end;
+
+  { Changes to the host's records, by the rules the host has for them, each one edit
+    the user can undo. Supported by the IOhsHost of a host that takes them. }
+  IOhsDataWrite = interface
+    ['{C9E96733-0E33-4C07-B161-EA3A31C3BC69}']
+    // Changes records of aRecordSet as described by the JSON text aChange, in the form
+    // the host documents for that record set. '' when done, otherwise why not; then
+    // nothing changed.
+    function WriteRecords(aRecordSet, aChange: POhsChar): POhsChar; stdcall;
+    // OHS_KEY_* options of a key of IOhsStore; False when the host refuses
+    function SetKeyOptions(aKey: POhsChar; aOptions: Integer): LongBool; stdcall;
   end;
 
   { The plugin. Initialize is where it adds its commands and panels; Finalize

@@ -206,6 +206,9 @@ type
     function Store: IOhsStore;
     function StoredValue(const aKey: string): string;
     function StoreValue(const aKey, aJson: string): Boolean;
+    // Changes the host's records (IOhsDataWrite): '' when done, otherwise why not
+    function WriteRecords(const aRecordSet, aChange: string): string;
+    function SetKeyOptions(const aKey: string; aOptions: Integer): Boolean;
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -784,6 +787,29 @@ var
 begin
   lStore:=Store;
   Result:=(lStore<>nil) and lStore.SetValue(POhsChar(UTF8String(aKey)),POhsChar(UTF8String(aJson)));
+end;
+
+function TOhsPlugin.WriteRecords(const aRecordSet, aChange: string): string;
+var
+  lWrite: IOhsDataWrite;
+begin
+  lWrite:=nil;
+  if FHost<>nil then
+    Supports(FHost,IOhsDataWrite,lWrite);
+  if lWrite=nil then
+    Result:='the host takes no changes'
+  else
+    Result:=OhsStr(lWrite.WriteRecords(POhsChar(UTF8String(aRecordSet)),POhsChar(UTF8String(aChange))));
+end;
+
+function TOhsPlugin.SetKeyOptions(const aKey: string; aOptions: Integer): Boolean;
+var
+  lWrite: IOhsDataWrite;
+begin
+  lWrite:=nil;
+  if FHost<>nil then
+    Supports(FHost,IOhsDataWrite,lWrite);
+  Result:=(lWrite<>nil) and lWrite.SetKeyOptions(POhsChar(UTF8String(aKey)),aOptions);
 end;
 
 function TOhsPlugin.GetInfo(aKey: POhsChar): POhsChar; stdcall;

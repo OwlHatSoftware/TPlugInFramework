@@ -221,6 +221,9 @@ AddField('activities', 'my_twice', 'Twice', OHS_VALUE_NUMBER, 60, TwiceText, Twi
   when it is unloaded.
 - `IOhsStore` keeps JSON values of a plugin's own in the host's document: `StoreValue` and `StoredValue`
   in the helpers; the host answers through `Data.OnGetValue` and `Data.OnSetValue`, and may refuse a key.
+- `IOhsDataWrite` changes the host's records: `WriteRecords(aRecordSet, aChange)` with a JSON change in
+  the form the host documents, one edit each (the host answers through `Data.OnWrite`), and
+  `SetKeyOptions` marks a key of the store as progress (`OHS_KEY_PROGRESS`, `Data.OnKeyOptions`).
 - A host with a document may publish `project.opened`, `project.changed` and `project.scheduled`, with
   `data.version` in the context.
 

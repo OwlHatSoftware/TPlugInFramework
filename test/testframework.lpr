@@ -399,6 +399,8 @@ type
     destructor Destroy; override;
     function GetValue(const aKey: string): string;
     function SetValue(const aKey, aJson: string): string;
+    function Write(const aRecordSet, aChange: string): string;
+    function KeyOptions(const aKey: string; aOptions: Integer): string;
   end;
 
 constructor THostStore.Create;
@@ -423,6 +425,20 @@ begin
   if aKey='title' then
     Exit('the host keeps it');
   Values.Values[aKey]:=aJson;
+  Result:='';
+end;
+
+function THostStore.Write(const aRecordSet, aChange: string): string;
+begin
+  if aRecordSet<>'expenses' then
+    Exit('no changes to '+aRecordSet);
+  Values.Values['written']:=aChange;
+  Result:='';
+end;
+
+function THostStore.KeyOptions(const aKey: string; aOptions: Integer): string;
+begin
+  Values.Values['options.'+aKey]:=IntToStr(aOptions);
   Result:='';
 end;
 
@@ -451,6 +467,13 @@ begin
     Check(not lPlugin.StoreValue('title','"x"'),'a key of the host is refused');
     Check(not lPlugin.StoreValue('','1'),'a key is needed');
     Check(OHS_EVENT_PROJECT_CHANGED='project.changed','event names');
+    Check(lPlugin.WriteRecords('expenses','{}')='the host takes no changes','no changes without OnWrite');
+    lRegistry.Data.OnWrite:=lHost.Write;
+    lRegistry.Data.OnKeyOptions:=lHost.KeyOptions;
+    Check(lPlugin.WriteRecords('expenses','{"a":1}')='','a change');
+    Check(lHost.Values.Values['written']='{"a":1}','reaches the host');
+    Check(lPlugin.WriteRecords('prices','{}')='no changes to prices','and why not');
+    Check(lPlugin.SetKeyOptions('budget',OHS_KEY_PROGRESS) and (lHost.Values.Values['options.budget']='1'),'key options');
     lManager.UnloadAll;
   finally
     lManager.Free;
