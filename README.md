@@ -58,6 +58,7 @@ registering adapters.
 | `toolbar:<id>` | `TOhsToolBarAdapter` | A `TButton` (or separator) in a container `TDiv` |
 | `menu:<id>` | `TOhsMenuAdapter` | A `TMenuItem` under a menu item, such as the `Items` of a `TPopupMenu` |
 | `panel:<id>` | `TOhsPanelAdapter` | A `TGroupBox` of controls in a container |
+| `window:[<w>x<h>]` | `TOhsWindowAdapter` | A panel in a window of its own (a Fresnel dialog form); `OHS_EVT_CLOSE` when the user closes it |
 | `grid:<id>` | `TOhsMultiGridAdapter` | A column on a `TohsMultiGrid` |
 | `gantt:<id>` | `TOhsGanttAdapter` | A column on the table of a `TohsGanttChart` |
 
@@ -88,7 +89,7 @@ and `_gantt` (each pulls in the core package `ohspluginframework`).
 ```pascal
 uses ohs.plugin.api, ohs.plugin.registry, ohs.plugin.manager,
   ohs.plugin.fresnel.common, ohs.plugin.fresnel.panels, ohs.plugin.fresnel.ribbon,
-  ohs.plugin.fresnel.gantt;
+  ohs.plugin.fresnel.gantt, ohs.plugin.fresnel.windows;
 
 Stylesheet.Text := MyCSS + cOhsPluginCSS;      // default look of toolbars and panels
 
@@ -100,6 +101,7 @@ Registry.RegisterAdapter(TOhsRibbonAdapter.Create(Ribbon));
 Registry.RegisterAdapter(TOhsToolBarAdapter.Create('main', ToolBarDiv));
 Registry.RegisterAdapter(TOhsMenuAdapter.Create('gantt.context', GanttPopup.Items));
 Registry.RegisterAdapter(TOhsPanelAdapter.Create('side', SideDiv));
+Registry.RegisterAdapter(TOhsWindowAdapter.Create(Self));         // window: panels, in dialog forms
 Registry.RegisterAdapter(TOhsGanttAdapter.Create('main', Chart));  // after setting Chart's own events
 
 Plugins := TOhsPluginManager.Create(Registry);
@@ -170,6 +172,9 @@ end.
   which writes them as an include file) or `LoadGlyphPNG` from a file. 32×32 works for every size.
 - Panels: `AddPanel('panel:side', 'Caption', Panel)`, then `Panel.AddControl(OHS_CTRL_EDIT, 'id', 'placeholder')`.
   `OHS_CTRL_GROUP` and `OHS_CTRL_ROW` return a control whose `AsPanel` takes more controls.
+  `OHS_CTRL_LIST` is a list to pick from; `OHS_CTRL_TABLE` a read-only table filled with `SetItems` (rows
+  apart by #10, cells by #9, the titles first; a title starting with `>` aligns right), where a click picks a
+  row (`GetItemIndex`, `GetText`, `OHS_EVT_CHANGE`).
   `Panel.SetEvents` gets clicks and changes of all of them.
 - `DoFinalize`: let go of every host interface you keep (panels, controls). The host removes what
   you added.

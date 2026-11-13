@@ -32,6 +32,8 @@
     panel:<id>                  a panel of controls inside a host area <id>
     grid:<id>                   a column on an ohsMultiGrid the host registered
     gantt:<id>                  a column on the table of an ohsGantt chart
+    window:[<width>x<height>]   a panel in a window of its own, such as window:600x400;
+                                Remove closes it, and OHS_EVT_CLOSE says the user did
 
   Unknown kinds are kept by the host and handed to an adapter registered later, so a
   host can add its own kinds without changing this unit.
@@ -118,10 +120,17 @@ const
   OHS_CTRL_COMBOBOX    = 5; // SetItems with lines separated by #10
   OHS_CTRL_GROUP       = 6; // a captioned box; use AsPanel to add controls to it
   OHS_CTRL_ROW         = 7; // a horizontal row; use AsPanel to add controls to it
+  OHS_CTRL_LIST        = 8; // a list to pick from: SetItems with lines separated by #10
+  // A read-only table: SetItems with rows separated by #10 and cells by #9, the first
+  // row the column titles; a title that starts with '>' aligns its column to the right.
+  // A click picks a row: GetItemIndex (from 0, the titles not counted), GetText its cells.
+  OHS_CTRL_TABLE       = 9;
 
   // IOhsControlEvents.Event
   OHS_EVT_CLICK        = 1;
   OHS_EVT_CHANGE       = 2;
+  // The window of a panel was closed by the user (window: locations); aControl is nil
+  OHS_EVT_CLOSE        = 3;
 
   // IOhsHost.ShowMessage
   OHS_MSG_INFO         = 0;

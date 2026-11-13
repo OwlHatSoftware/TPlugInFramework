@@ -8,7 +8,7 @@ unit ohspluginframework_fresnel;
 interface
 
 uses
-  ohs.plugin.fresnel.common, ohs.plugin.fresnel.panels, LazarusPackageIntf;
+  ohs.plugin.fresnel.common, ohs.plugin.fresnel.panels, ohs.plugin.fresnel.windows, LazarusPackageIntf;
 
 implementation
 

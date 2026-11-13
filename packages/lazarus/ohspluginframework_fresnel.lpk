@@ -25,6 +25,10 @@
         <Filename Value="..\..\src\fresnel\ohs.plugin.fresnel.panels.pas"/>
         <UnitName Value="ohs.plugin.fresnel.panels"/>
       </Item>
+      <Item>
+        <Filename Value="..\..\src\fresnel\ohs.plugin.fresnel.windows.pas"/>
+        <UnitName Value="ohs.plugin.fresnel.windows"/>
+      </Item>
     </Files>
     <RequiredPkgs>
       <Item>

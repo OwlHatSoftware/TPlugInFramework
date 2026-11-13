@@ -6,7 +6,8 @@
     Registry.RegisterAdapter(Panels);                // location 'panel:side'
 
   A plugin asks for a panel and adds controls by kind; this unit makes a TLabel,
-  TButton, TEdit, TMemo, TCheckBox, TComboBox, TGroupBox or a row TDiv for each.
+  TButton, TEdit, TMemo, TCheckBox, TComboBox, TGroupBox, a row TDiv, a TListBox or a
+  table of TDiv rows for each.
   The plugin sees them only as IOhsControl, so it never touches a Fresnel object.
   When the host frees a control, its IOhsControl keeps working and does nothing. }
 unit ohs.plugin.fresnel.panels;
@@ -19,13 +20,20 @@ interface
 uses
   Classes, SysUtils,
   Fresnel.Classes, Fresnel.DOM, Fresnel.Controls, Fresnel.Edit, Fresnel.Memo, Fresnel.Toggles,
-  Fresnel.ComboBox, FCL.Events,
+  Fresnel.ComboBox, Fresnel.ListBox, Fresnel.Events, FCL.Events,
   ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common;
 
 const
   cOhsPanelClass = 'ohs-panel';
   cOhsPanelRowClass = 'ohs-panel-row';
   cOhsPanelGroupClass = 'ohs-panel-group';
+  cOhsTableClass = 'ohs-table';
+  cOhsTableRowClass = 'ohs-table-row';
+  cOhsTableHeadClass = 'ohs-table-head';
+  cOhsTableCellClass = 'ohs-table-cell';
+  cOhsTableRightClass = 'ohs-table-right';
+  cOhsTablePickedClass = 'ohs-table-picked';
+  cOhsListClass = 'ohs-list';
 
 type
   TOhsFresnelPanel = class;
@@ -39,7 +47,14 @@ type
     FId: string;
     FText: string;
     FSubPanel: IOhsPanel;
+    // A table: its rows (the titles first), the texts of its cells, and the row picked
+    FRows: TList;
+    FCells: array of array of string;
+    FPicked: Integer;
     procedure Fire(aEvent: Integer);
+    procedure FillTable(const aText: string);
+    procedure ShowPicked;
+    procedure RowClicked(aEvent: TAbstractEvent);
     procedure Clicked(aEvent: TAbstractEvent);
     procedure Changed(Sender: TObject);
   public
@@ -57,6 +72,7 @@ type
     procedure SetHint(aText: POhsChar); stdcall;
     function AsPanel: IOhsPanel; stdcall;
     property Element: TFresnelElement read FElement;
+    destructor Destroy; override;
   end;
 
   { IOhsPanel over a container element. The panel a plugin gets is the top one;
@@ -85,6 +101,8 @@ type
     procedure SetEvents(const aEvents: IOhsControlEvents); stdcall;
     procedure SetCaption(aCaption: POhsChar); stdcall;
     procedure Clear; stdcall;
+    // Tells the plugin its window was closed: OHS_EVT_CLOSE with no control
+    procedure NotifyClosed;
     property Container: TFresnelElement read FContainer;
   end;
 
@@ -156,6 +174,110 @@ begin
   Fire(OHS_EVT_CHANGE);
 end;
 
+destructor TOhsFresnelControl.Destroy;
+begin
+  FRows.Free;
+  inherited Destroy;
+end;
+
+{ The table again from aText: rows apart by #10, cells by #9, the titles first. The rows before are freed;
+  a click on a row or one of its cells picks it. }
+procedure TOhsFresnelControl.FillTable(const aText: string);
+var
+  lLines: TStringList;
+  lCells: TStringList;
+  lRow: TDiv;
+  lCell: TLabel;
+  lRight: array of Boolean;
+  r, c: Integer;
+  lTitle: string;
+begin
+  if FElement=nil then
+    Exit;
+  if FRows=nil then
+    FRows:=TList.Create;
+  for r:=FRows.Count-1 downto 0 do
+    OhsFreeElement(TComponent(FRows[r]));
+  FRows.Clear;
+  FCells:=nil;
+  FPicked:=-1;
+  lLines:=TStringList.Create;
+  lCells:=TStringList.Create;
+  try
+    lLines.LineBreak:=#10;
+    lLines.Text:=StringReplace(aText,#13,'',[rfReplaceAll]);
+    lCells.Delimiter:=#9;
+    lCells.StrictDelimiter:=True;
+    lRight:=nil;
+    SetLength(FCells,lLines.Count);
+    for r:=0 to lLines.Count-1 do
+    begin
+      lCells.DelimitedText:=lLines[r];
+      SetLength(FCells[r],lCells.Count);
+      lRow:=TDiv.Create(FElement.Owner);
+      lRow.AddCSSClass(cOhsTableRowClass);
+      if r=0 then
+        lRow.AddCSSClass(cOhsTableHeadClass)
+      else
+      begin
+        lRow.Tag:=r-1;
+        lRow.AddEventListener(evtClick,RowClicked);
+      end;
+      for c:=0 to lCells.Count-1 do
+      begin
+        lTitle:=lCells[c];
+        if r=0 then
+        begin
+          if Length(lRight)<=c then
+            SetLength(lRight,c+1);
+          lRight[c]:=(lTitle<>'') and (lTitle[1]='>');
+          if lRight[c] then
+            Delete(lTitle,1,1);
+        end;
+        FCells[r][c]:=lTitle;
+        lCell:=TLabel.Create(FElement.Owner);
+        lCell.Caption:=lTitle;
+        lCell.AddCSSClass(cOhsTableCellClass);
+        if (c<Length(lRight)) and lRight[c] then
+          lCell.AddCSSClass(cOhsTableRightClass);
+        if r>0 then
+        begin
+          lCell.Tag:=r-1;
+          lCell.AddEventListener(evtClick,RowClicked);
+        end;
+        lCell.Parent:=lRow;
+      end;
+      lRow.Parent:=FElement;
+      FRows.Add(lRow);
+    end;
+  finally
+    lCells.Free;
+    lLines.Free;
+  end;
+end;
+
+procedure TOhsFresnelControl.ShowPicked;
+var
+  r: Integer;
+begin
+  if FRows=nil then
+    Exit;
+  for r:=1 to FRows.Count-1 do
+    if r-1=FPicked then
+      TDiv(FRows[r]).AddCSSClass(cOhsTablePickedClass)
+    else
+      TDiv(FRows[r]).RemoveCSSClass(cOhsTablePickedClass);
+end;
+
+procedure TOhsFresnelControl.RowClicked(aEvent: TAbstractEvent);
+begin
+  if not (aEvent.Sender is TComponent) or (FPicked=TComponent(aEvent.Sender).Tag) then
+    Exit;
+  FPicked:=TComponent(aEvent.Sender).Tag;
+  ShowPicked;
+  Fire(OHS_EVT_CHANGE);
+end;
+
 function TOhsFresnelControl.GetId: POhsChar; stdcall;
 begin
   Result:=POhsChar(FId);
@@ -169,6 +291,7 @@ end;
 function TOhsFresnelControl.GetText: POhsChar; stdcall;
 var
   lCombo: TComboBox;
+  i: Integer;
 begin
   FText:='';
   try
@@ -187,6 +310,22 @@ begin
       lCombo:=TComboBox(FElement);
       if (lCombo.ItemIndex>=0) and (lCombo.ItemIndex<lCombo.Items.Count) then
         FText:=lCombo.Items[lCombo.ItemIndex];
+    end
+    else if FElement is TListBox then
+    begin
+      if (TListBox(FElement).ItemIndex>=0) and (TListBox(FElement).ItemIndex<TListBox(FElement).Items.Count) then
+        FText:=TListBox(FElement).Items[TListBox(FElement).ItemIndex];
+    end
+    else if (FKind=OHS_CTRL_TABLE) and (FElement<>nil) then
+    begin
+      // The cells of the row picked, apart by #9.
+      if (FPicked>=0) and (FPicked+1<=High(FCells)) then
+        for i:=0 to High(FCells[FPicked+1]) do
+        begin
+          if i>0 then
+            FText:=FText+#9;
+          FText:=FText+FCells[FPicked+1][i];
+        end;
     end
     else if FElement is TCustomCaptionedBox then
       FText:=TCustomCaptionedBox(FElement).Caption;
@@ -218,6 +357,8 @@ begin
       lCombo:=TComboBox(FElement);
       lCombo.ItemIndex:=lCombo.Items.IndexOf(lText);
     end
+    else if FElement is TListBox then
+      TListBox(FElement).ItemIndex:=TListBox(FElement).Items.IndexOf(lText)
     else if FElement is TCustomCaptionedBox then
       TCustomCaptionedBox(FElement).Caption:=lText;
   except
@@ -248,7 +389,11 @@ begin
   Result:=-1;
   try
     if FElement is TComboBox then
-      Result:=TComboBox(FElement).ItemIndex;
+      Result:=TComboBox(FElement).ItemIndex
+    else if FElement is TListBox then
+      Result:=TListBox(FElement).ItemIndex
+    else if (FKind=OHS_CTRL_TABLE) and (FElement<>nil) then
+      Result:=FPicked;
   except
   end;
 end;
@@ -257,7 +402,16 @@ procedure TOhsFresnelControl.SetItemIndex(aValue: Integer); stdcall;
 begin
   try
     if FElement is TComboBox then
-      TComboBox(FElement).ItemIndex:=aValue;
+      TComboBox(FElement).ItemIndex:=aValue
+    else if FElement is TListBox then
+      TListBox(FElement).ItemIndex:=aValue
+    else if (FKind=OHS_CTRL_TABLE) and (FElement<>nil) then
+    begin
+      if (aValue<0) or (aValue>=High(FCells)) then
+        aValue:=-1;
+      FPicked:=aValue;
+      ShowPicked;
+    end;
   except
   end;
 end;
@@ -267,12 +421,19 @@ var
   lLines: TStringList;
 begin
   try
+    if FKind=OHS_CTRL_TABLE then
+    begin
+      FillTable(OhsStr(aItems));
+      Exit;
+    end;
     lLines:=TStringList.Create;
     try
       lLines.LineBreak:=#10;
       lLines.Text:=StringReplace(OhsStr(aItems),#13,'',[rfReplaceAll]);
       if FElement is TComboBox then
         TComboBox(FElement).Items.Assign(lLines)
+      else if FElement is TListBox then
+        TListBox(FElement).Items.Assign(lLines)
       else if FElement is TMemo then
         TMemo(FElement).Lines.Assign(lLines);
     finally
@@ -292,7 +453,9 @@ begin
     else if FElement is TMemo then
       TMemo(FElement).Enabled:=aValue
     else if FElement is TComboBox then
-      TComboBox(FElement).Enabled:=aValue;
+      TComboBox(FElement).Enabled:=aValue
+    else if FElement is TListBox then
+      TListBox(FElement).Enabled:=aValue;
   except
   end;
 end;
@@ -494,6 +657,18 @@ begin
           lSub:=TOhsFresnelPanel.Create(lElement,nil,FTop);
           lControl.FSubPanel:=lSub;
         end;
+      OHS_CTRL_LIST:
+        begin
+          lElement:=TListBox.Create(Owner);
+          lElement.AddCSSClass(cOhsListClass);
+          TListBox(lElement).OnSelectionChange:=lControl.Changed;
+        end;
+      OHS_CTRL_TABLE:
+        begin
+          lElement:=TDiv.Create(Owner);
+          lElement.AddCSSClass(cOhsTableClass);
+          lControl.FPicked:=-1;
+        end;
     else
       lControl.Free;
       Exit;
@@ -523,6 +698,26 @@ begin
   for i:=0 to FTop.FAll.Count-1 do
     if SameText(TOhsFresnelControl(FTop.FAll[i]).FId,lId) then
       Exit(TOhsFresnelControl(FTop.FAll[i]));
+end;
+
+procedure TOhsFresnelPanel.NotifyClosed;
+var
+  lEvents: IOhsControlEvents;
+begin
+  if FTop=nil then
+    Exit;
+  lEvents:=FTop.FEvents;
+  if lEvents=nil then
+    Exit;
+  OhsEnterCall;
+  try
+    try
+      lEvents.ControlEvent(nil,OHS_EVT_CLOSE);
+    except
+    end;
+  finally
+    OhsLeaveCall;
+  end;
 end;
 
 procedure TOhsFresnelPanel.SetEvents(const aEvents: IOhsControlEvents); stdcall;

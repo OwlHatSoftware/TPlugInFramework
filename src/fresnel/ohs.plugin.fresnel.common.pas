@@ -38,7 +38,15 @@ const
     '.ohs-checked { background-color: #cce4f7; border-color: #3a8ee6; }'+LineEnding+
     '.ohs-panel { display: flex; flex-direction: column; gap: 4px; padding: 6px; }'+LineEnding+
     '.ohs-panel-row { display: flex; flex-direction: row; align-items: center; gap: 4px; }'+LineEnding+
-    '.ohs-panel-group { display: flex; flex-direction: column; gap: 4px; padding: 4px; }';
+    '.ohs-panel-group { display: flex; flex-direction: column; gap: 4px; padding: 4px; }'+LineEnding+
+    '.ohs-list { min-height: 100px; }'+LineEnding+
+    '.ohs-table { display: flex; flex-direction: column; overflow: auto; min-height: 80px; flex-grow: 1; border: 1px solid #c8c8c8; }'+LineEnding+
+    '.ohs-table-row { display: flex; flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; }'+LineEnding+
+    '.ohs-table-head { font-weight: bold; }'+LineEnding+
+    '.ohs-table-cell { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; padding: 0 6px; white-space: nowrap; overflow: hidden; }'+LineEnding+
+    '.ohs-table-right { text-align: right; }'+LineEnding+
+    '.ohs-table-picked { background-color: #cce4f7; }'+LineEnding+
+    '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }';
 
 type
   { Base for the Fresnel adapters: knows when components it relies on are freed. }
