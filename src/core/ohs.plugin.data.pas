@@ -171,6 +171,21 @@ function OhsDateText(aValue: Double): string;
 // Reads yyyy-mm-dd (or a number of days); False when it is neither
 function OhsTryDate(const aText: string; out aValue: Double): Boolean;
 
+{ The text of a series (IOhsSeriesProvider.GetSeries): a plugin builds it with
+  OhsSeriesLine, the host reads it with OhsParseSeries. }
+type
+  TOhsSeriesPeriod = record
+    StartDate, EndDate: TDateTime;   // the end not included
+    Amount, Total: Double;           // the amount of the period, and the running total to its end
+    Text: string;                    // written over its bar; may be empty
+  end;
+  TOhsSeriesPeriods = array of TOhsSeriesPeriod;
+
+// One line of a period, with its #10
+function OhsSeriesLine(aStart, aEnd: TDateTime; aAmount, aTotal: Double; const aText: string = ''): string;
+// Lines that cannot be read are left out
+procedure OhsParseSeries(const aText: string; out aSubtitle: string; out aPeriods: TOhsSeriesPeriods);
+
 implementation
 
 type
@@ -214,6 +229,56 @@ begin
   lFormat:=DefaultFormatSettings;
   lFormat.DecimalSeparator:='.';
   Result:=TryStrToFloat(aText,aValue,lFormat);
+end;
+
+function OhsSeriesLine(aStart, aEnd: TDateTime; aAmount, aTotal: Double; const aText: string): string;
+begin
+  Result:=OhsDateText(aStart)+#9+OhsDateText(aEnd)+#9+OhsNumberText(aAmount)+#9+OhsNumberText(aTotal);
+  if aText<>'' then
+    Result:=Result+#9+StringReplace(StringReplace(aText,#9,' ',[rfReplaceAll]),#10,' ',[rfReplaceAll]);
+  Result:=Result+#10;
+end;
+
+procedure OhsParseSeries(const aText: string; out aSubtitle: string; out aPeriods: TOhsSeriesPeriods);
+var
+  lLines, lCells: TStringList;
+  lPeriod: TOhsSeriesPeriod;
+  lStart, lEnd, lAmount, lTotal: Double;
+  i, n: Integer;
+begin
+  aSubtitle:='';
+  aPeriods:=nil;
+  lLines:=TStringList.Create;
+  lCells:=TStringList.Create;
+  try
+    lLines.LineBreak:=#10;
+    lCells.LineBreak:=#10;
+    lLines.Text:=StringReplace(aText,#13,'',[rfReplaceAll]);
+    if lLines.Count>0 then
+      aSubtitle:=lLines[0];
+    n:=0;
+    SetLength(aPeriods,lLines.Count);
+    for i:=1 to lLines.Count-1 do
+    begin
+      lCells.Text:=StringReplace(lLines[i],#9,#10,[rfReplaceAll]);
+      if (lCells.Count<4) or not OhsTryDate(lCells[0],lStart) or not OhsTryDate(lCells[1],lEnd)
+        or not OhsTryDate(lCells[2],lAmount) or not OhsTryDate(lCells[3],lTotal) then
+        Continue;
+      lPeriod:=Default(TOhsSeriesPeriod);
+      lPeriod.StartDate:=lStart;
+      lPeriod.EndDate:=lEnd;
+      lPeriod.Amount:=lAmount;
+      lPeriod.Total:=lTotal;
+      if lCells.Count>4 then
+        lPeriod.Text:=lCells[4];
+      aPeriods[n]:=lPeriod;
+      Inc(n);
+    end;
+    SetLength(aPeriods,n);
+  finally
+    lCells.Free;
+    lLines.Free;
+  end;
 end;
 
 { TOhsRecords }

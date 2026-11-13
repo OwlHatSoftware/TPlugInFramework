@@ -46,7 +46,8 @@ const
     '.ohs-table-cell { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; padding: 0 6px; white-space: nowrap; overflow: hidden; }'+LineEnding+
     '.ohs-table-right { text-align: right; }'+LineEnding+
     '.ohs-table-picked { background-color: #cce4f7; }'+LineEnding+
-    '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }';
+    '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }'+LineEnding+
+    '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }';
 
 type
   { Base for the Fresnel adapters: knows when components it relies on are freed. }

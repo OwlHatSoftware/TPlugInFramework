@@ -31,9 +31,12 @@
     menu:<id>                   an item on a menu (main or popup) the host registered
     panel:<id>                  a panel of controls inside a host area <id>
     grid:<id>                   a column on an ohsMultiGrid the host registered
-    gantt:<id>                  a column on the table of an ohsGantt chart
+    gantt:<id>                  a column on the table of an ohsGantt chart, or a series
+                                under its bars (IOhsSeries)
     window:[<width>x<height>]   a panel in a window of its own, such as window:600x400;
                                 Remove closes it, and OHS_EVT_CLOSE says the user did
+    tab:<id>                    a panel on a page of its own of a host's tabs <id>,
+                                the page named by the panel's caption
 
   Unknown kinds are kept by the host and handed to an adapter registered later, so a
   host can add its own kinds without changing this unit.
@@ -47,6 +50,7 @@
     if Supports(aHost, IOhsFields, lFields) then ...
     if Supports(aHost, IOhsStore, lStore) then ...
     if Supports(aHost, IOhsDataWrite, lWrite) then ...
+    if Supports(aHost, IOhsSeries, lSeries) then ...
 
   IOhsDataAccess opens record sets by name ('activities', 'resources', ...): tables
   of text and numbers, a copy of the moment they were opened. Which record sets there
@@ -56,7 +60,8 @@
   Both are read only: a plugin changes nothing through them. IOhsStore keeps values of a
   plugin's own (JSON by key) in the host's document, such as a project file; setting
   one is an edit of the document. IOhsDataWrite changes the host's records, each change
-  one edit, by the rules the host has for them. }
+  one edit, by the rules the host has for them. IOhsSeries puts amounts by period under
+  the bars of a chart, such as costs by month. }
 unit ohs.plugin.api;
 
 {$IFDEF FPC}
@@ -164,6 +169,11 @@ const
 
   // Options of a key of IOhsStore (IOhsDataWrite.SetKeyOptions), a set of flags
   OHS_KEY_PROGRESS     = 1; // progress: not kept when the document is the template of a new one
+
+  // The periods of a series (IOhsSeriesProvider.GetSeries), as the chart is zoomed
+  OHS_PERIOD_DAY       = 0;
+  OHS_PERIOD_WEEK      = 1;
+  OHS_PERIOD_MONTH     = 2;
 
 type
   POhsChar = PAnsiChar; // always UTF-8
@@ -364,6 +374,29 @@ type
     function WriteRecords(aRecordSet, aChange: POhsChar): POhsChar; stdcall;
     // OHS_KEY_* options of a key of IOhsStore; False when the host refuses
     function SetKeyOptions(aKey: POhsChar; aOptions: Integer): LongBool; stdcall;
+  end;
+
+  { Implemented by a plugin: the amounts of a series. }
+  IOhsSeriesProvider = interface
+    ['{5B8E2F7A-3C14-4D69-9A0B-7E2C6F1D4A83}']
+    // The amounts by period of aPeriod (OHS_PERIOD_*) that the chart shows from
+    // aFirstDay to aLastDay (yyyy-mm-dd). Lines separated by #10: first a subtitle
+    // (may be empty), then one per period, its values separated by #9:
+    //   start, end (yyyy-mm-dd, the end not included), amount, running total[, text]
+    // Amounts with a point for decimals; the text is written over the period's bar.
+    function GetSeries(aPeriod: Integer; aFirstDay, aLastDay: POhsChar): POhsChar; stdcall;
+  end;
+
+  { Series under the bars of a chart, at a location such as 'gantt:main'. The chart
+    has room for one at a time: the one shown last. IOhsUI.Remove takes one away. }
+  IOhsSeries = interface
+    ['{D2A47C19-6E83-4F0B-B5D1-9C3E8A2F7B64}']
+    // 0 when there is no chart at aLocation that shows series
+    function AddSeries(aLocation, aTitle: POhsChar; const aProvider: IOhsSeriesProvider): Integer; stdcall;
+    // Shows it in the chart, or takes it away (the host's own series shows again)
+    procedure ShowSeries(aHandle: Integer; aShow: LongBool); stdcall;
+    // Call after its amounts changed, such as on project.changed
+    procedure SeriesChanged(aHandle: Integer); stdcall;
   end;
 
   { The plugin. Initialize is where it adds its commands and panels; Finalize

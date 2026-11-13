@@ -151,6 +151,20 @@ type
     property Records: IOhsRecords read FRecords;
   end;
 
+  // The amounts of a series by periods of aPeriod (OHS_PERIOD_*) over the days the chart
+  // shows: the text IOhsSeriesProvider.GetSeries returns, built with OhsSeriesLine.
+  TOhsSeriesEvent = function(aPeriod: Integer; aFirstDay, aLastDay: TDateTime): string of object;
+
+  { IOhsSeriesProvider calling a method. }
+  TOhsSeriesProvider = class(TInterfacedObject, IOhsSeriesProvider)
+  private
+    FHandler: TOhsSeriesEvent;
+    FText: string;
+  public
+    constructor Create(aHandler: TOhsSeriesEvent);
+    function GetSeries(aPeriod: Integer; aFirstDay, aLastDay: POhsChar): POhsChar; stdcall;
+  end;
+
   TOhsControlEventProc = procedure(const aControl: IOhsControl; aEvent: Integer) of object;
 
   { IOhsControlEvents calling a method. }
@@ -209,6 +223,11 @@ type
     // Changes the host's records (IOhsDataWrite): '' when done, otherwise why not
     function WriteRecords(const aRecordSet, aChange: string): string;
     function SetKeyOptions(const aKey: string; aOptions: Integer): Boolean;
+    // A series under the bars of a chart (IOhsSeries), such as at 'gantt:main'; 0 when the
+    // host has none there. Shown with ShowSeries; it goes when the plugin is finalized.
+    function AddSeries(const aLocation, aTitle: string; aHandler: TOhsSeriesEvent): Integer;
+    procedure ShowSeries(aHandle: Integer; aShow: Boolean);
+    procedure SeriesChanged(aHandle: Integer);
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -220,6 +239,9 @@ function OhsLoadFileBytes(const aFileName: string): TOhsBytes;
 function OhsBytesOf(const aData: array of Byte): TOhsBytes;
 
 implementation
+
+uses
+  ohs.plugin.data;
 
 function OhsStr(aValue: POhsChar): string;
 begin
@@ -432,6 +454,29 @@ begin
   try
     if Assigned(FHandler) then
       FText:=FHandler(aRow,OhsStr(aField))
+    else
+      FText:='';
+  except
+    FText:='';
+  end;
+  Result:=POhsChar(FText);
+end;
+
+{ TOhsSeriesProvider }
+
+constructor TOhsSeriesProvider.Create(aHandler: TOhsSeriesEvent);
+begin
+  inherited Create;
+  FHandler:=aHandler;
+end;
+
+function TOhsSeriesProvider.GetSeries(aPeriod: Integer; aFirstDay, aLastDay: POhsChar): POhsChar; stdcall;
+var
+  lFirst, lLast: Double;
+begin
+  try
+    if Assigned(FHandler) and OhsTryDate(OhsStr(aFirstDay),lFirst) and OhsTryDate(OhsStr(aLastDay),lLast) then
+      FText:=FHandler(aPeriod,lFirst,lLast)
     else
       FText:='';
   except
@@ -761,6 +806,35 @@ begin
   lFields:=Fields;
   if lFields<>nil then
     lFields.FieldsChanged;
+end;
+
+function TOhsPlugin.AddSeries(const aLocation, aTitle: string; aHandler: TOhsSeriesEvent): Integer;
+var
+  lSeries: IOhsSeries;
+  lProvider: IOhsSeriesProvider;
+begin
+  Result:=0;
+  if (FHost=nil) or not Supports(FHost,IOhsSeries,lSeries) then
+    Exit;
+  // Held here, so one the host refuses is freed again: a const parameter counts no reference.
+  lProvider:=TOhsSeriesProvider.Create(aHandler);
+  Result:=lSeries.AddSeries(POhsChar(UTF8String(aLocation)),POhsChar(UTF8String(aTitle)),lProvider);
+end;
+
+procedure TOhsPlugin.ShowSeries(aHandle: Integer; aShow: Boolean);
+var
+  lSeries: IOhsSeries;
+begin
+  if (FHost<>nil) and (aHandle<>0) and Supports(FHost,IOhsSeries,lSeries) then
+    lSeries.ShowSeries(aHandle,aShow);
+end;
+
+procedure TOhsPlugin.SeriesChanged(aHandle: Integer);
+var
+  lSeries: IOhsSeries;
+begin
+  if (FHost<>nil) and (aHandle<>0) and Supports(FHost,IOhsSeries,lSeries) then
+    lSeries.SeriesChanged(aHandle);
 end;
 
 function TOhsPlugin.Store: IOhsStore;

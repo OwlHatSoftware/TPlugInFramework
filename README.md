@@ -59,6 +59,7 @@ registering adapters.
 | `menu:<id>` | `TOhsMenuAdapter` | A `TMenuItem` under a menu item, such as the `Items` of a `TPopupMenu` |
 | `panel:<id>` | `TOhsPanelAdapter` | A `TGroupBox` of controls in a container |
 | `window:[<w>x<h>]` | `TOhsWindowAdapter` | A panel in a window of its own (a Fresnel dialog form); `OHS_EVT_CLOSE` when the user closes it |
+| `tab:<id>` | `TOhsTabAdapter` | A panel on a page of its own of a `TPageControl`, named by its caption |
 | `grid:<id>` | `TOhsMultiGridAdapter` | A column on a `TohsMultiGrid` |
 | `gantt:<id>` | `TOhsGanttAdapter` | A column on the table of a `TohsGanttChart` |
 
@@ -102,6 +103,7 @@ Registry.RegisterAdapter(TOhsToolBarAdapter.Create('main', ToolBarDiv));
 Registry.RegisterAdapter(TOhsMenuAdapter.Create('gantt.context', GanttPopup.Items));
 Registry.RegisterAdapter(TOhsPanelAdapter.Create('side', SideDiv));
 Registry.RegisterAdapter(TOhsWindowAdapter.Create(Self));         // window: panels, in dialog forms
+Registry.RegisterAdapter(TOhsTabAdapter.Create('details', Pages));  // tab:details, pages of a TPageControl
 Registry.RegisterAdapter(TOhsGanttAdapter.Create('main', Chart));  // after setting Chart's own events
 
 Plugins := TOhsPluginManager.Create(Registry);
@@ -231,6 +233,11 @@ AddField('activities', 'my_twice', 'Twice', OHS_VALUE_NUMBER, 60, TwiceText, Twi
   `SetKeyOptions` marks a key of the store as progress (`OHS_KEY_PROGRESS`, `Data.OnKeyOptions`).
 - A host with a document may publish `project.opened`, `project.changed` and `project.scheduled`, with
   `data.version` in the context.
+- `IOhsSeries` puts a series of amounts by period under the bars of an ohsGantt chart (`gantt:<id>`):
+  `AddSeries`, `ShowSeries` and `SeriesChanged` in the helpers. The chart asks the plugin's
+  `IOhsSeriesProvider` for the periods of its zoom (`OHS_PERIOD_*`) and the days it shows; the answer is
+  text (`OhsSeriesLine`, `OhsParseSeries`). One shows at a time, in place of the chart's own
+  `OnSeries`, which comes back when it is taken away.
 
 ## Demo
 

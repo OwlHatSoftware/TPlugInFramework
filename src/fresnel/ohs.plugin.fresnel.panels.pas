@@ -187,7 +187,8 @@ var
   lLines: TStringList;
   lCells: TStringList;
   lRow: TDiv;
-  lCell: TLabel;
+  lCell: TDiv;
+  lText: TLabel;
   lRight: array of Boolean;
   r, c: Integer;
   lTitle: string;
@@ -235,16 +236,21 @@ begin
             Delete(lTitle,1,1);
         end;
         FCells[r][c]:=lTitle;
-        lCell:=TLabel.Create(FElement.Owner);
-        lCell.Caption:=lTitle;
+        // A block with the text in it: text-align places the text of a block, not of a label.
+        lCell:=TDiv.Create(FElement.Owner);
         lCell.AddCSSClass(cOhsTableCellClass);
         if (c<Length(lRight)) and lRight[c] then
           lCell.AddCSSClass(cOhsTableRightClass);
+        lText:=TLabel.Create(FElement.Owner);
+        lText.Caption:=lTitle;
         if r>0 then
         begin
+          // Both know the row: a click on the text comes to the cell.
           lCell.Tag:=r-1;
+          lText.Tag:=r-1;
           lCell.AddEventListener(evtClick,RowClicked);
         end;
+        lText.Parent:=lCell;
         lCell.Parent:=lRow;
       end;
       lRow.Parent:=FElement;

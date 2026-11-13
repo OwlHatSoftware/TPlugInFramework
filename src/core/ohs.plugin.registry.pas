@@ -38,7 +38,7 @@ type
     function PartCount: Integer;
   end;
 
-  TOhsContributionKind = (ockCommand, ockPanel, ockColumn);
+  TOhsContributionKind = (ockCommand, ockPanel, ockColumn, ockSeries);
 
   { What a command says about itself, read in one guarded go. }
   TOhsCommandInfo = record
@@ -73,6 +73,8 @@ type
     FWidth: Integer;
     FProvider: IOhsCellProvider;
     FPanel: IOhsPanel;
+    FSeries: IOhsSeriesProvider;
+    FShown: Boolean;
     FAdapter: TOhsUIAdapter;
   public
     Element: TObject;
@@ -80,6 +82,8 @@ type
     function ReadCommand: TOhsCommandInfo;
     // The text of a cell of a column contribution, '' when the provider fails
     function CellText(const aRow: IOhsContext): string;
+    // The text of a series contribution (IOhsSeriesProvider.GetSeries), '' when the provider fails
+    function SeriesText(aPeriod: Integer; const aFirstDay, aLastDay: string): string;
     property Handle: Integer read FHandle;
     property Kind: TOhsContributionKind read FKind;
     property Location: TOhsLocation read FLocation;
@@ -94,6 +98,9 @@ type
     property Width: Integer read FWidth;
     property Provider: IOhsCellProvider read FProvider;
     property Panel: IOhsPanel read FPanel;
+    property Series: IOhsSeriesProvider read FSeries;
+    // A series the plugin asked to show (IOhsSeries.ShowSeries)
+    property Shown: Boolean read FShown;
     property Adapter: TOhsUIAdapter read FAdapter;
   end;
 
@@ -117,6 +124,8 @@ type
     procedure Update(aItem: TOhsContribution); virtual;
     // Add what this adapter knows of the current state, such as a selected row
     procedure AddContext(aContext: TOhsContext); virtual;
+    // Whether it shows series contributions (IOhsSeries); False unless overridden
+    function ShowsSeries: Boolean; virtual;
     property Registry: TOhsUIRegistry read FRegistry;
   end;
 
@@ -154,6 +163,11 @@ type
     function AddPanel(aOwner: TObject; const aLocation, aCaption: string; out aPanel: IOhsPanel): Integer;
     function AddColumn(aOwner: TObject; const aLocation, aTitle, aField: string; aWidth: Integer;
       const aProvider: IOhsCellProvider): Integer;
+    // 0 when no adapter shows series at aLocation
+    function AddSeries(aOwner: TObject; const aLocation, aTitle: string; const aProvider: IOhsSeriesProvider): Integer;
+    // Showing one takes the others of its adapter away; aOwner nil for any
+    procedure ShowSeries(aHandle: Integer; aShow: Boolean; aOwner: TObject = nil);
+    procedure SeriesChanged(aHandle: Integer);
     function Find(aHandle: Integer): TOhsContribution;
     // aOwner nil removes whatever the handle is
     procedure Remove(aHandle: Integer; aOwner: TObject = nil);
@@ -187,7 +201,7 @@ type
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
-  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite)
+  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite, IOhsSeries)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
@@ -232,6 +246,10 @@ type
     // IOhsDataWrite
     function WriteRecords(aRecordSet, aChange: POhsChar): POhsChar; stdcall;
     function SetKeyOptions(aKey: POhsChar; aOptions: Integer): LongBool; stdcall;
+    // IOhsSeries
+    function AddSeries(aLocation, aTitle: POhsChar; const aProvider: IOhsSeriesProvider): Integer; stdcall;
+    procedure ShowSeries(aHandle: Integer; aShow: LongBool); stdcall;
+    procedure SeriesChanged(aHandle: Integer); stdcall;
     property Name: string read FName write FName;
     property Registry: TOhsUIRegistry read FRegistry;
   end;
@@ -361,6 +379,18 @@ begin
   end;
 end;
 
+function TOhsContribution.SeriesText(aPeriod: Integer; const aFirstDay, aLastDay: string): string;
+begin
+  Result:='';
+  if FSeries=nil then
+    Exit;
+  try
+    Result:=OhsStr(FSeries.GetSeries(aPeriod,POhsChar(UTF8String(aFirstDay)),POhsChar(UTF8String(aLastDay))));
+  except
+    Result:='';
+  end;
+end;
+
 { TOhsUIAdapter }
 
 destructor TOhsUIAdapter.Destroy;
@@ -387,6 +417,11 @@ end;
 
 procedure TOhsUIAdapter.AddContext(aContext: TOhsContext);
 begin
+end;
+
+function TOhsUIAdapter.ShowsSeries: Boolean;
+begin
+  Result:=False;
 end;
 
 { TOhsUIRegistry }
@@ -467,7 +502,8 @@ begin
   for i:=0 to FItems.Count-1 do
   begin
     lItem:=TOhsContribution(FItems[i]);
-    if (lItem.FAdapter=nil) and (lItem.FKind<>ockPanel) and aAdapter.Handles(lItem.FLocation) then
+    if (lItem.FAdapter=nil) and (lItem.FKind<>ockPanel) and aAdapter.Handles(lItem.FLocation)
+      and ((lItem.FKind<>ockSeries) or aAdapter.ShowsSeries) then
       Show(lItem);
   end;
 end;
@@ -502,7 +538,7 @@ var
   lAdapter: TOhsUIAdapter;
 begin
   lAdapter:=FindAdapter(aItem.FLocation);
-  if lAdapter=nil then
+  if (lAdapter=nil) or ((aItem.FKind=ockSeries) and not lAdapter.ShowsSeries) then
     Exit;
   aItem.FAdapter:=lAdapter;
   try
@@ -612,6 +648,66 @@ begin
   FItems.Add(lItem);
   Show(lItem);
   Result:=lItem.FHandle;
+end;
+
+function TOhsUIRegistry.AddSeries(aOwner: TObject; const aLocation, aTitle: string;
+  const aProvider: IOhsSeriesProvider): Integer;
+var
+  lItem: TOhsContribution;
+begin
+  Result:=0;
+  if (aProvider=nil) or (aLocation='') then
+    Exit;
+  lItem:=AddItem(aOwner,ockSeries,aLocation);
+  lItem.FCaption:=aTitle;
+  lItem.FSeries:=aProvider;
+  Show(lItem);
+  // Only where a chart shows series now, as for a panel.
+  if lItem.FAdapter=nil then
+  begin
+    lItem.Free;
+    Exit;
+  end;
+  FItems.Add(lItem);
+  Result:=lItem.FHandle;
+end;
+
+procedure TOhsUIRegistry.ShowSeries(aHandle: Integer; aShow: Boolean; aOwner: TObject);
+var
+  i: Integer;
+  lItem, lOther: TOhsContribution;
+begin
+  lItem:=Find(aHandle);
+  if (lItem=nil) or (lItem.FKind<>ockSeries) or ((aOwner<>nil) and (lItem.FOwner<>aOwner)) then
+    Exit;
+  if aShow then
+    // One at a time in a chart: the others there are taken away first.
+    for i:=0 to FItems.Count-1 do
+    begin
+      lOther:=TOhsContribution(FItems[i]);
+      if (lOther<>lItem) and (lOther.FKind=ockSeries) and lOther.FShown
+        and (lOther.FAdapter=lItem.FAdapter) then
+      begin
+        lOther.FShown:=False;
+        SeriesChanged(lOther.FHandle);
+      end;
+    end;
+  lItem.FShown:=aShow;
+  SeriesChanged(aHandle);
+end;
+
+procedure TOhsUIRegistry.SeriesChanged(aHandle: Integer);
+var
+  lItem: TOhsContribution;
+begin
+  lItem:=Find(aHandle);
+  if (lItem<>nil) and (lItem.FKind=ockSeries) and (lItem.FAdapter<>nil) then
+    try
+      lItem.FAdapter.Update(lItem);
+    except
+      on E: Exception do
+        Log('Cannot update a series: '+E.Message);
+    end;
 end;
 
 function TOhsUIRegistry.Find(aHandle: Integer): TOhsContribution;
@@ -1131,6 +1227,39 @@ begin
       Result:=FRegistry.Data.SetKeyOptions(OhsStr(aKey),aOptions);
     except
       Result:=False;
+    end;
+end;
+
+function TOhsPluginSite.AddSeries(aLocation, aTitle: POhsChar; const aProvider: IOhsSeriesProvider): Integer; stdcall;
+begin
+  Result:=0;
+  if FRegistry<>nil then
+    try
+      Result:=FRegistry.AddSeries(Self,OhsStr(aLocation),OhsStr(aTitle),aProvider);
+    except
+      on E: Exception do
+      begin
+        FRegistry.Log('AddSeries failed: '+E.Message);
+        Result:=0;
+      end;
+    end;
+end;
+
+procedure TOhsPluginSite.ShowSeries(aHandle: Integer; aShow: LongBool); stdcall;
+begin
+  if FRegistry<>nil then
+    try
+      FRegistry.ShowSeries(aHandle,aShow,Self);
+    except
+    end;
+end;
+
+procedure TOhsPluginSite.SeriesChanged(aHandle: Integer); stdcall;
+begin
+  if FRegistry<>nil then
+    try
+      FRegistry.SeriesChanged(aHandle);
+    except
     end;
 end;
 

@@ -482,6 +482,104 @@ begin
   end;
 end;
 
+type
+  { A chart that shows series: what it would draw of the one shown. }
+  TFakeChart = class(TFakeAdapter)
+  public
+    Drawn: string;
+    function ShowsSeries: Boolean; override;
+    procedure Update(aItem: TOhsContribution); override;
+  end;
+
+  TSeriesPlugin = class(TOhsPlugin)
+  public
+    Asked: string;
+    function Amounts(aPeriod: Integer; aFirstDay, aLastDay: TDateTime): string;
+  protected
+    procedure DoInitialize; override;
+  end;
+
+function TFakeChart.ShowsSeries: Boolean;
+begin
+  Result:=True;
+end;
+
+procedure TFakeChart.Update(aItem: TOhsContribution);
+begin
+  inherited Update(aItem);
+  if aItem.Shown then
+    Drawn:=aItem.Caption+':'+aItem.SeriesText(OHS_PERIOD_MONTH,'2026-01-01','2026-03-31')
+  else
+    Drawn:='';
+end;
+
+procedure TSeriesPlugin.DoInitialize;
+begin
+end;
+
+function TSeriesPlugin.Amounts(aPeriod: Integer; aFirstDay, aLastDay: TDateTime): string;
+begin
+  Asked:=IntToStr(aPeriod)+' '+OhsDateText(aFirstDay)+' '+OhsDateText(aLastDay);
+  Result:='Subtitle'#10+OhsSeriesLine(EncodeDate(2026,1,1),EncodeDate(2026,2,1),100,100,'100')
+    +OhsSeriesLine(EncodeDate(2026,2,1),EncodeDate(2026,3,1),50.5,150.5);
+end;
+
+procedure TestSeries;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lChart: TFakeChart;
+  lOther: TFakeAdapter;
+  lPlugin: TSeriesPlugin;
+  lA, lB: Integer;
+  lSubtitle: string;
+  lPeriods: TOhsSeriesPeriods;
+begin
+  OhsParseSeries('Sub'#10'2026-01-01'#9'2026-02-01'#9'12.5'#9'12.5'#9'twelve'#10'bad line'#10
+    +'2026-02-01'#9'2026-03-01'#9'1'#9'13.5'#10,lSubtitle,lPeriods);
+  Check((lSubtitle='Sub') and (Length(lPeriods)=2),'a series read, the bad line left out');
+  Check((lPeriods[0].StartDate=EncodeDate(2026,1,1)) and (lPeriods[0].EndDate=EncodeDate(2026,2,1))
+    and (lPeriods[0].Amount=12.5) and (lPeriods[0].Text='twelve') and (lPeriods[1].Total=13.5)
+    and (lPeriods[1].Text=''),'its periods');
+  Check(OhsSeriesLine(EncodeDate(2026,1,1),EncodeDate(2026,1,8),1.5,2,'a'#9'b')
+    ='2026-01-01'#9'2026-01-08'#9'1.5'#9'2'#9'a b'#10,'a line of a period');
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lChart:=TFakeChart.Create('chart');
+  lOther:=TFakeAdapter.Create('toolbar');
+  try
+    lRegistry.RegisterAdapter(lChart);
+    lRegistry.RegisterAdapter(lOther);
+    lPlugin:=TSeriesPlugin.Create('series.plugin','Series','1');
+    lManager.AddPlugin(lPlugin);
+    Check(lPlugin.AddSeries('toolbar:main','Costs',lPlugin.Amounts)=0,'no series where nothing shows them');
+    Check(lPlugin.AddSeries('none:x','Costs',lPlugin.Amounts)=0,'nor where there is nothing');
+    lA:=lPlugin.AddSeries('chart:main','Costs',lPlugin.Amounts);
+    lB:=lPlugin.AddSeries('chart:main','Work',lPlugin.Amounts);
+    Check((lA<>0) and (lB<>0),'series on a chart');
+    Check(lChart.Drawn='','not shown until asked');
+    lPlugin.ShowSeries(lA,True);
+    Check(lPlugin.Asked='2 2026-01-01 2026-03-31','asked for the periods and days of the chart: '+lPlugin.Asked);
+    Check(Copy(lChart.Drawn,1,16)='Costs:Subtitle'#10'2','drawn: '+lChart.Drawn);
+    lPlugin.ShowSeries(lB,True);
+    Check((Copy(lChart.Drawn,1,5)='Work:') and not lRegistry.Find(lA).Shown,'one at a time');
+    lChart.Updates:=0;
+    lPlugin.SeriesChanged(lB);
+    Check(lChart.Updates=1,'SeriesChanged reaches the chart');
+    lPlugin.ShowSeries(lB,False);
+    Check(lChart.Drawn='','taken away');
+    lPlugin.Host.UI.Remove(lA);
+    Check(lRegistry.Find(lA)=nil,'removed as any contribution');
+    lManager.UnloadAll;
+    Check(lRegistry.Count=0,'and with its plugin');
+  finally
+    lManager.Free;
+    lRegistry.Free;
+    lOther.Free;
+    lChart.Free;
+  end;
+end;
+
 procedure TestLibraries(const aDir: string);
 var
   lRegistry: TOhsUIRegistry;
@@ -564,6 +662,7 @@ begin
   TestMultiGrid;
   TestData;
   TestStore;
+  TestSeries;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));
   Writeln(Checks,' checks, ',Failures,' failed');

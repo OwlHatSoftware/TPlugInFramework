@@ -11,6 +11,8 @@
     activity.* values (see FillActivityContext), so a ribbon button can act on it.
   - Events: OHS_EVENT_SELECTION when the selected activity changes, with source
     'gantt:<id>'. The host's own OnSelectionChanged handler still runs.
+  - Series (IOhsSeries): a series of a plugin that is shown takes the chart's series pane;
+    the host's own OnSeries and ShowSeries come back when none is shown any more.
 
   Set OnActivityContext to hand plugins more of an activity than the standard keys. }
 unit ohs.plugin.fresnel.gantt;
@@ -23,8 +25,9 @@ interface
 uses
   Classes, SysUtils,
   Fresnel.Classes, Fresnel.DOM, Fresnel.Grid,
-  ohssched.model, ohssched.layout, ohsgantt.view, ohsgantt.chart,
-  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common;
+  ohssched.model, ohssched.layout, ohssched.loading, ohsgantt.view, ohsgantt.painter, ohsgantt.histogram,
+  ohsgantt.chart, ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data, ohs.plugin.registry,
+  ohs.plugin.fresnel.common;
 
 const
   cOhsGanttFieldPrefix = 'ohs:';
@@ -49,6 +52,13 @@ type
     FPrevCellText: TohsGanttCellTextEvent;
     FPrevSelection: TNotifyEvent;
     FOnActivityContext: TOhsActivityContextEvent;
+    FSeriesItem: TOhsContribution;   // the series of a plugin the chart shows, or nil
+    FHostSeries: TohsGanttSeriesEvent;
+    FHostShowSeries: Boolean;
+    procedure ChartSeries(Sender: TObject; aBucket: TLoadingBucket; aFirstDay, aLastDay: TSchedDate;
+      out aSeries: TGanttSeries);
+    procedure ShowItemSeries(aItem: TOhsContribution);
+    procedure GiveBackSeries;
     procedure ChartCellText(Sender: TObject; aActivity: TActivity; const aRow: TViewRow;
       const aField: string; var aText: string);
     procedure ChartSelectionChanged(Sender: TObject);
@@ -63,6 +73,7 @@ type
     procedure Remove(aItem: TOhsContribution); override;
     procedure Update(aItem: TOhsContribution); override;
     procedure AddContext(aContext: TOhsContext); override;
+    function ShowsSeries: Boolean; override;
     // The activity.* keys; aActivity may be nil
     procedure FillActivityContext(aActivity: TActivity; aContext: TOhsContext); virtual;
     property Id: string read FId;
@@ -101,6 +112,7 @@ begin
   inherited Destroy;
   if FChart<>nil then
   begin
+    GiveBackSeries;
     FChart.OnCellText:=FPrevCellText;
     FChart.OnSelectionChanged:=FPrevSelection;
     Unwatch(FChart);
@@ -110,7 +122,10 @@ end;
 procedure TOhsGanttAdapter.ComponentFreed(aComponent: TComponent);
 begin
   if aComponent=FChart then
+  begin
     FChart:=nil;
+    FSeriesItem:=nil;
+  end;
 end;
 
 function TOhsGanttAdapter.Handles(const aLocation: TOhsLocation): Boolean;
@@ -195,6 +210,12 @@ procedure TOhsGanttAdapter.Remove(aItem: TOhsContribution);
 var
   lColumn: TGridColumn;
 begin
+  if aItem.Kind=ockSeries then
+  begin
+    if aItem=FSeriesItem then
+      GiveBackSeries;
+    Exit;
+  end;
   lColumn:=ColumnOf(aItem);
   aItem.Element:=nil;
   if lColumn<>nil then
@@ -203,8 +224,74 @@ end;
 
 procedure TOhsGanttAdapter.Update(aItem: TOhsContribution);
 begin
+  if aItem.Kind=ockSeries then
+  begin
+    if aItem.Shown then
+      ShowItemSeries(aItem)
+    else if aItem=FSeriesItem then
+      GiveBackSeries;
+    Exit;
+  end;
   if FChart<>nil then
     FChart.Grid.Invalidate;
+end;
+
+function TOhsGanttAdapter.ShowsSeries: Boolean;
+begin
+  Result:=True;
+end;
+
+// The chart shows aItem: the host's own series is kept aside until no series of a plugin shows.
+procedure TOhsGanttAdapter.ShowItemSeries(aItem: TOhsContribution);
+begin
+  if FChart=nil then
+    Exit;
+  if FSeriesItem=nil then
+  begin
+    FHostSeries:=FChart.OnSeries;
+    FHostShowSeries:=FChart.ShowSeries;
+  end;
+  FSeriesItem:=aItem;
+  // Set again, so the pane draws again.
+  FChart.OnSeries:=ChartSeries;
+  FChart.ShowSeries:=True;
+end;
+
+procedure TOhsGanttAdapter.GiveBackSeries;
+begin
+  if FSeriesItem=nil then
+    Exit;
+  FSeriesItem:=nil;
+  if FChart=nil then
+    Exit;
+  FChart.OnSeries:=FHostSeries;
+  FChart.ShowSeries:=FHostShowSeries;
+  FHostSeries:=nil;
+end;
+
+procedure TOhsGanttAdapter.ChartSeries(Sender: TObject; aBucket: TLoadingBucket; aFirstDay,
+  aLastDay: TSchedDate; out aSeries: TGanttSeries);
+var
+  lSubtitle: string;
+  lPeriods: TOhsSeriesPeriods;
+  i: Integer;
+begin
+  aSeries:=Default(TGanttSeries);
+  if FSeriesItem=nil then
+    Exit;
+  aSeries.Title:=FSeriesItem.Caption;
+  OhsParseSeries(FSeriesItem.SeriesText(Ord(aBucket),OhsSchedDateText(aFirstDay),OhsSchedDateText(aLastDay)),
+    lSubtitle,lPeriods);
+  aSeries.Subtitle:=lSubtitle;
+  SetLength(aSeries.Buckets,Length(lPeriods));
+  for i:=0 to High(lPeriods) do
+  begin
+    aSeries.Buckets[i].StartDate:=Trunc(lPeriods[i].StartDate);
+    aSeries.Buckets[i].EndDate:=Trunc(lPeriods[i].EndDate);
+    aSeries.Buckets[i].Value:=lPeriods[i].Amount;
+    aSeries.Buckets[i].Cumulative:=lPeriods[i].Total;
+    aSeries.Buckets[i].ValueText:=lPeriods[i].Text;
+  end;
 end;
 
 procedure TOhsGanttAdapter.FillActivityContext(aActivity: TActivity; aContext: TOhsContext);
