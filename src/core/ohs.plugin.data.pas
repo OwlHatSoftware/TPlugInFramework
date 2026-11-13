@@ -99,6 +99,10 @@ type
   // '' to take the field, or why not
   TOhsFieldCheckEvent = function(const aRecordSet, aKey: string): string of object;
   TOhsDataLogEvent = procedure(const aText: string) of object;
+  // The JSON text of aKey in the document, '' for none
+  TOhsStoreGetEvent = function(const aKey: string): string of object;
+  // Sets aKey to aJson ('' removes it); '' when done, or why not
+  TOhsStoreSetEvent = function(const aKey, aJson: string): string of object;
 
   TOhsDataRegistry = class
   private
@@ -110,6 +114,8 @@ type
     FOnValuesChanged: TNotifyEvent;
     FOnCheckField: TOhsFieldCheckEvent;
     FOnLog: TOhsDataLogEvent;
+    FOnGetValue: TOhsStoreGetEvent;
+    FOnSetValue: TOhsStoreSetEvent;
     function GetFieldCount: Integer;
     function GetField(aIndex: Integer): TOhsField;
     procedure Log(const aText: string);
@@ -131,6 +137,9 @@ type
     // The field of aKey (ignoring case) on aRecordSet; nil for none
     function FindField(const aRecordSet, aKey: string): TOhsField;
     procedure FieldsChanged;
+    // The store of the document: '' and False without OnGetValue and OnSetValue
+    function StoredValue(const aKey: string): string;
+    function StoreValue(const aKey, aJson: string): Boolean;
     property Version: Integer read FVersion;
     property FieldCount: Integer read GetFieldCount;
     property Fields[aIndex: Integer]: TOhsField read GetField;
@@ -140,6 +149,8 @@ type
     property OnValuesChanged: TNotifyEvent read FOnValuesChanged write FOnValuesChanged;
     property OnCheckField: TOhsFieldCheckEvent read FOnCheckField write FOnCheckField;
     property OnLog: TOhsDataLogEvent read FOnLog write FOnLog;
+    property OnGetValue: TOhsStoreGetEvent read FOnGetValue write FOnGetValue;
+    property OnSetValue: TOhsStoreSetEvent read FOnSetValue write FOnSetValue;
   end;
 
 // A number as record sets write it: a point for decimals, no thousands
@@ -673,6 +684,41 @@ procedure TOhsDataRegistry.FieldsChanged;
 begin
   if Assigned(FOnValuesChanged) then
     FOnValuesChanged(Self);
+end;
+
+function TOhsDataRegistry.StoredValue(const aKey: string): string;
+begin
+  Result:='';
+  if Assigned(FOnGetValue) and (Trim(aKey)<>'') then
+    try
+      Result:=FOnGetValue(aKey);
+    except
+      on E: Exception do
+      begin
+        Result:='';
+        Log(Format('Cannot read %s: %s',[aKey,E.Message]));
+      end;
+    end;
+end;
+
+function TOhsDataRegistry.StoreValue(const aKey, aJson: string): Boolean;
+var
+  lWhyNot: string;
+begin
+  if not Assigned(FOnSetValue) then
+    lWhyNot:='the host keeps no values'
+  else if Trim(aKey)='' then
+    lWhyNot:='a key is needed'
+  else
+    try
+      lWhyNot:=FOnSetValue(aKey,aJson);
+    except
+      on E: Exception do
+        lWhyNot:=E.Message;
+    end;
+  Result:=lWhyNot='';
+  if not Result then
+    Log(Format('Cannot keep %s: %s',[aKey,lWhyNot]));
 end;
 
 end.

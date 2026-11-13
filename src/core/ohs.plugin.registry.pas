@@ -187,12 +187,13 @@ type
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
-  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields)
+  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
     FInfoValue: string;
     FNamesValue: string;
+    FStoreValue: string;
   public
     constructor Create(aRegistry: TOhsUIRegistry; const aName: string);
     procedure Detach;
@@ -224,6 +225,9 @@ type
       const aProvider: IOhsFieldProvider): Integer; stdcall;
     procedure RemoveField(aHandle: Integer); stdcall;
     procedure FieldsChanged; stdcall;
+    // IOhsStore
+    function GetValue(aKey: POhsChar): POhsChar; stdcall;
+    function SetValue(aKey, aJson: POhsChar): LongBool; stdcall;
     property Name: string read FName write FName;
     property Registry: TOhsUIRegistry read FRegistry;
   end;
@@ -1075,6 +1079,29 @@ begin
     try
       FRegistry.Data.FieldsChanged;
     except
+    end;
+end;
+
+function TOhsPluginSite.GetValue(aKey: POhsChar): POhsChar; stdcall;
+begin
+  FStoreValue:='';
+  if FRegistry<>nil then
+    try
+      FStoreValue:=FRegistry.Data.StoredValue(OhsStr(aKey));
+    except
+      FStoreValue:='';
+    end;
+  Result:=POhsChar(FStoreValue);
+end;
+
+function TOhsPluginSite.SetValue(aKey, aJson: POhsChar): LongBool; stdcall;
+begin
+  Result:=False;
+  if FRegistry<>nil then
+    try
+      Result:=FRegistry.Data.StoreValue(OhsStr(aKey),OhsStr(aJson));
+    except
+      Result:=False;
     end;
 end;
 

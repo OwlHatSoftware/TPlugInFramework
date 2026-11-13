@@ -390,6 +390,75 @@ begin
   end;
 end;
 
+type
+  { A document that keeps values, refusing the key 'title'. }
+  THostStore = class
+  public
+    Values: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+    function GetValue(const aKey: string): string;
+    function SetValue(const aKey, aJson: string): string;
+  end;
+
+constructor THostStore.Create;
+begin
+  inherited Create;
+  Values:=TStringList.Create;
+end;
+
+destructor THostStore.Destroy;
+begin
+  Values.Free;
+  inherited Destroy;
+end;
+
+function THostStore.GetValue(const aKey: string): string;
+begin
+  Result:=Values.Values[aKey];
+end;
+
+function THostStore.SetValue(const aKey, aJson: string): string;
+begin
+  if aKey='title' then
+    Exit('the host keeps it');
+  Values.Values[aKey]:=aJson;
+  Result:='';
+end;
+
+procedure TestStore;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lHost: THostStore;
+  lPlugin: TDataPlugin;
+  lStore: IOhsStore;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lHost:=THostStore.Create;
+  try
+    lPlugin:=TDataPlugin.Create('store.plugin','Store','1');
+    lManager.AddPlugin(lPlugin);
+    Check(not lPlugin.StoreValue('budget','{"a":1}'),'no store without the host''s methods');
+    Check(lPlugin.StoredValue('budget')='','nothing kept');
+    lRegistry.Data.OnGetValue:=lHost.GetValue;
+    lRegistry.Data.OnSetValue:=lHost.SetValue;
+    Check(Supports(lPlugin.Host,IOhsStore,lStore),'the host has a store');
+    lStore:=nil;
+    Check(lPlugin.StoreValue('budget','{"a":1}'),'a value kept');
+    Check(lPlugin.StoredValue('budget')='{"a":1}','and read back: '+lPlugin.StoredValue('budget'));
+    Check(not lPlugin.StoreValue('title','"x"'),'a key of the host is refused');
+    Check(not lPlugin.StoreValue('','1'),'a key is needed');
+    Check(OHS_EVENT_PROJECT_CHANGED='project.changed','event names');
+    lManager.UnloadAll;
+  finally
+    lManager.Free;
+    lRegistry.Free;
+    lHost.Free;
+  end;
+end;
+
 procedure TestLibraries(const aDir: string);
 var
   lRegistry: TOhsUIRegistry;
@@ -471,6 +540,7 @@ begin
   TestRegistry;
   TestMultiGrid;
   TestData;
+  TestStore;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));
   Writeln(Checks,' checks, ',Failures,' failed');

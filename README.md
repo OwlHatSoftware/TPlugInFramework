@@ -219,6 +219,10 @@ AddField('activities', 'my_twice', 'Twice', OHS_VALUE_NUMBER, 60, TwiceText, Twi
   (-1 for as it comes), and may write totals (`GetTotalText`, '' to leave it to the host).
 - A key another plugin has is refused, and so is any key `OnCheckField` refuses. A plugin's fields go
   when it is unloaded.
+- `IOhsStore` keeps JSON values of a plugin's own in the host's document: `StoreValue` and `StoredValue`
+  in the helpers; the host answers through `Data.OnGetValue` and `Data.OnSetValue`, and may refuse a key.
+- A host with a document may publish `project.opened`, `project.changed` and `project.scheduled`, with
+  `data.version` in the context.
 
 ## Demo
 

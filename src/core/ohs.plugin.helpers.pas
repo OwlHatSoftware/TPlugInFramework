@@ -201,6 +201,11 @@ type
     function AddField(const aRecordSet, aKey, aTitle: string; aKind, aWidth: Integer;
       aText: TOhsFieldTextEvent; aNumber: TOhsFieldNumberEvent = nil; aTotal: TOhsFieldTotalEvent = nil): Integer;
     procedure FieldsChanged;
+    // Values of the plugin's own in the host's document (IOhsStore), as JSON text; nil, '' and
+    // False on a host without one
+    function Store: IOhsStore;
+    function StoredValue(const aKey: string): string;
+    function StoreValue(const aKey, aJson: string): Boolean;
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -753,6 +758,32 @@ begin
   lFields:=Fields;
   if lFields<>nil then
     lFields.FieldsChanged;
+end;
+
+function TOhsPlugin.Store: IOhsStore;
+begin
+  Result:=nil;
+  if FHost<>nil then
+    Supports(FHost,IOhsStore,Result);
+end;
+
+function TOhsPlugin.StoredValue(const aKey: string): string;
+var
+  lStore: IOhsStore;
+begin
+  lStore:=Store;
+  if lStore=nil then
+    Result:=''
+  else
+    Result:=OhsStr(lStore.GetValue(POhsChar(UTF8String(aKey))));
+end;
+
+function TOhsPlugin.StoreValue(const aKey, aJson: string): Boolean;
+var
+  lStore: IOhsStore;
+begin
+  lStore:=Store;
+  Result:=(lStore<>nil) and lStore.SetValue(POhsChar(UTF8String(aKey)),POhsChar(UTF8String(aJson)));
 end;
 
 function TOhsPlugin.GetInfo(aKey: POhsChar): POhsChar; stdcall;

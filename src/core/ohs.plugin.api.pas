@@ -43,13 +43,16 @@
 
     if Supports(aHost, IOhsDataAccess, lData) then ...
     if Supports(aHost, IOhsFields, lFields) then ...
+    if Supports(aHost, IOhsStore, lStore) then ...
 
   IOhsDataAccess opens record sets by name ('activities', 'resources', ...): tables
   of text and numbers, a copy of the moment they were opened. Which record sets there
   are, and their fields, is the host's to say (GetRecordSets, and the record set
   itself). IOhsFields adds a field to the records of a record set: the host shows it
   with its own fields, so it can be a column, and be filtered, sorted and reported on.
-  Both are read only: a plugin changes nothing through them. }
+  Both are read only: a plugin changes nothing through them. IOhsStore keeps values of a
+  plugin's own (JSON by key) in the host's document, such as a project file; setting
+  one is an edit of the document. }
 unit ohs.plugin.api;
 
 {$IFDEF FPC}
@@ -126,6 +129,10 @@ const
   // Events a host publishes through IOhsHost.Subscribe. Hosts may add their own.
   OHS_EVENT_SELECTION  = 'selection';  // context: source, and what was selected
   OHS_EVENT_CLOSING    = 'closing';    // the host is about to close
+  // Events of a host with a document, such as a project. Context: data.version.
+  OHS_EVENT_PROJECT_OPENED    = 'project.opened';    // another document: new, opened
+  OHS_EVENT_PROJECT_CHANGED   = 'project.changed';   // its data changed (also by undo)
+  OHS_EVENT_PROJECT_SCHEDULED = 'project.scheduled'; // it was scheduled again
 
   // Common context keys
   OHS_CTX_LOCATION     = 'location';   // where the command was run from
@@ -133,6 +140,7 @@ const
   OHS_CTX_ROW          = 'row';        // a grid row index
   OHS_CTX_ACTIVITY_CODE = 'activity.code';
   OHS_CTX_ACTIVITY_NAME = 'activity.name';
+  OHS_CTX_DATA_VERSION = 'data.version'; // IOhsDataAccess.GetDataVersion at the event
 
   // Kinds of values: of the fields of a record set, and of a field a plugin adds.
   // A number is a Double. A date is a Double too: days since 30 December 1899 (a
@@ -318,6 +326,18 @@ type
     procedure RemoveField(aHandle: Integer); stdcall;
     // Call after the values of the plugin's fields changed
     procedure FieldsChanged; stdcall;
+  end;
+
+  { Values a plugin keeps in the host's document, as JSON text by key. Supported by
+    the IOhsHost of a host that has a document. Use keys of your own; the host refuses
+    keys it keeps itself. }
+  IOhsStore = interface
+    ['{2058E783-3294-44C8-A5C1-142E10BBEB1F}']
+    // The value of aKey as JSON text; '' when there is none
+    function GetValue(aKey: POhsChar): POhsChar; stdcall;
+    // Sets aKey to the JSON text aJson, '' to remove it, as one edit the user can undo.
+    // False when the host refuses: not JSON, or a key of the host.
+    function SetValue(aKey, aJson: POhsChar): LongBool; stdcall;
   end;
 
   { The plugin. Initialize is where it adds its commands and panels; Finalize
