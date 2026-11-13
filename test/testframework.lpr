@@ -15,7 +15,7 @@ uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   Classes, SysUtils,
   ohsmultigrid.data, ohsmultigrid.grid,
-  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.manager,
+  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data, ohs.plugin.registry, ohs.plugin.manager,
   ohs.plugin.fresnel.multigrid;
 
 var
@@ -206,6 +206,190 @@ begin
   end;
 end;
 
+type
+  { A host with two activities, and a check that refuses the key 'code'. }
+  THostData = class
+  public
+    Opened: string;
+    FieldChanges, ValueChanges: Integer;
+    function Activities(const aFilter: IOhsContext): TOhsRecords;
+    function CheckField(const aRecordSet, aKey: string): string;
+    procedure FieldsChanged(Sender: TObject);
+    procedure ValuesChanged(Sender: TObject);
+  end;
+
+  TDataPlugin = class(TOhsPlugin)
+  public
+    Handle: Integer;
+    function Twice(const aField: string; aRecord, aDecimals: Integer): string;
+    function TwiceValue(const aField: string; aRecord: Integer; out aValue: Double): Boolean;
+    function Total(const aField: string; aValue: Double): string;
+  protected
+    procedure DoInitialize; override;
+  end;
+
+function THostData.Activities(const aFilter: IOhsContext): TOhsRecords;
+begin
+  Opened:=OhsContextValue(aFilter,'days');
+  Result:=TOhsRecords.Create('activities',['code','name','duration','start','critical'],
+    [OHS_VALUE_TEXT,OHS_VALUE_TEXT,OHS_VALUE_NUMBER,OHS_VALUE_DATE,OHS_VALUE_BOOLEAN]);
+  Result.AddRecord(0);
+  Result.Put('code','A100');
+  Result.Put('name','Pour '#$C3#$A9);
+  Result.PutNumber('duration',5);
+  Result.PutDate('start',EncodeDate(2027,1,4));
+  Result.PutBoolean('critical',True);
+  Result.AddRecord(1);
+  Result.Put('code','A200');
+  Result.PutNumber('duration',2.5);
+  Result.PutBoolean('critical',False);
+end;
+
+function THostData.CheckField(const aRecordSet, aKey: string): string;
+begin
+  if SameText(aKey,'code') then
+    Result:='the host has it'
+  else
+    Result:='';
+end;
+
+procedure THostData.FieldsChanged(Sender: TObject);
+begin
+  Inc(FieldChanges);
+end;
+
+procedure THostData.ValuesChanged(Sender: TObject);
+begin
+  Inc(ValueChanges);
+end;
+
+function TDataPlugin.Twice(const aField: string; aRecord, aDecimals: Integer): string;
+var
+  lValue: Double;
+begin
+  if TwiceValue(aField,aRecord,lValue) then
+    Result:=FloatToStr(lValue)+'/'+IntToStr(aDecimals)
+  else
+    Result:='';
+end;
+
+function TDataPlugin.TwiceValue(const aField: string; aRecord: Integer; out aValue: Double): Boolean;
+var
+  lReader: TOhsRecordReader;
+  i: Integer;
+begin
+  aValue:=0;
+  lReader:=TOhsRecordReader.Create(OpenRecords('activities',[]));
+  try
+    i:=0;
+    while (i<lReader.Count) and (lReader.RecordNumber(i)<>aRecord) do
+      Inc(i);
+    Result:=i<lReader.Count;
+    if Result then
+      aValue:=lReader.Number(i,'duration')*2;
+  finally
+    lReader.Free;
+  end;
+end;
+
+function TDataPlugin.Total(const aField: string; aValue: Double): string;
+begin
+  Result:='T'+FloatToStr(aValue);
+end;
+
+procedure TDataPlugin.DoInitialize;
+begin
+  Handle:=AddField('activities','twice','Twice',OHS_VALUE_NUMBER,60,Twice,TwiceValue,Total);
+end;
+
+procedure TestData;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lHost: THostData;
+  lPlugin: TDataPlugin;
+  lOther: TDataPlugin;
+  lRecords: IOhsRecords;
+  lReader: TOhsRecordReader;
+  lField: TOhsField;
+  lValue: Double;
+  lData: IOhsDataAccess;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lHost:=THostData.Create;
+  try
+    lRegistry.Data.RegisterRecords('activities',lHost.Activities);
+    lRegistry.Data.OnCheckField:=lHost.CheckField;
+    lRegistry.Data.OnFieldsChanged:=lHost.FieldsChanged;
+    lRegistry.Data.OnValuesChanged:=lHost.ValuesChanged;
+    lPlugin:=TDataPlugin.Create('data.plugin','Data','1');
+    lManager.AddPlugin(lPlugin);
+    Check(Supports(lPlugin.Host,IOhsDataAccess,lData),'the host lends data');
+    if lData<>nil then
+      Check(OhsStr(lData.GetRecordSets)='activities','record set names: '+OhsStr(lData.GetRecordSets));
+    lData:=nil;
+    Check(lPlugin.OpenRecords('nothing',[])=nil,'an unknown record set is nil');
+
+    lRecords:=lPlugin.OpenRecords('activities',['code','a200','days','3']);
+    Check((lRecords<>nil) and (lRecords.GetRecordCount=1),'a field filter keeps matching records, ignoring case');
+    Check(lHost.Opened='3','a parameter reaches the source');
+    if lRecords<>nil then
+    begin
+      Check(lRecords.GetRecordNumber(0)=1,'the record keeps its number');
+      Check(OhsStr(lRecords.GetText(0,lRecords.FieldIndex('duration')))='2.5','numbers with a point');
+      Check(lRecords.GetFieldKind(lRecords.FieldIndex('start'))=OHS_VALUE_DATE,'field kinds');
+      Check(OhsStr(lRecords.GetText(0,lRecords.FieldIndex('start')))='','no date is empty');
+      Check(OhsStr(lRecords.GetText(5,0))='','out of range is empty');
+    end;
+    lRecords:=nil;
+    lReader:=TOhsRecordReader.Create(lPlugin.OpenRecords('activities',[]));
+    try
+      Check(lReader.Count=2,'all records without a filter');
+      Check(lReader.Text(0,'start')='2027-01-04','dates as yyyy-mm-dd: '+lReader.Text(0,'start'));
+      Check(lReader.Number(0,'start')=EncodeDate(2027,1,4),'dates as days');
+      Check(lReader.Text(0,'critical')='true','booleans');
+      Check(lReader.Text(0,'name')='Pour '#$C3#$A9,'UTF-8 text');
+      Check(lReader.Find('code','A200')=1,'find');
+      Check(lReader.Text(0,'nope')='','an unknown field is empty');
+    finally
+      lReader.Free;
+    end;
+
+    Check(lPlugin.Handle<>0,'field added');
+    Check(lHost.FieldChanges=1,'the host hears of the field');
+    lField:=lRegistry.Data.FindField('ACTIVITIES','Twice');
+    Check(lField<>nil,'the host finds it, ignoring case');
+    if lField<>nil then
+    begin
+      Check(lField.Text(1,2)='5/2','its text comes from the plugin: '+lField.Text(1,2));
+      Check(lField.Number(0,lValue) and (lValue=10),'its value');
+      Check(not lField.Number(7,lValue),'no value for an unknown record');
+      Check(lField.TotalText(3)='T3','its total');
+      Check((lField.Kind=OHS_VALUE_NUMBER) and (lField.Width=60) and (lField.Title='Twice'),'what it is');
+    end;
+    lOther:=TDataPlugin.Create('data.other','Other','1');
+    lManager.AddPlugin(lOther);
+    Check(lOther.Handle=0,'a key another plugin has is refused');
+    Check(lOther.AddField('activities','code','Code',OHS_VALUE_TEXT,40,lOther.Twice)=0,'a key the host refuses');
+    Check(lOther.AddField('nothing','x','X',OHS_VALUE_TEXT,40,lOther.Twice)=0,'a field needs a record set');
+
+    Check(lPlugin.DataVersion=0,'version');
+    lRegistry.Data.DataChanged;
+    Check((lPlugin.DataVersion=1) and (lHost.ValueChanges=1),'a change raises the version and tells about values');
+    lPlugin.FieldsChanged;
+    Check(lHost.ValueChanges=2,'a plugin says its values changed');
+
+    lManager.UnloadAll;
+    Check(lRegistry.Data.FieldCount=0,'fields go with their plugin');
+    Check(lHost.FieldChanges=2,'and the host hears of it');
+  finally
+    lManager.Free;
+    lRegistry.Free;
+    lHost.Free;
+  end;
+end;
+
 procedure TestLibraries(const aDir: string);
 var
   lRegistry: TOhsUIRegistry;
@@ -286,6 +470,7 @@ begin
   TestLocations;
   TestRegistry;
   TestMultiGrid;
+  TestData;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));
   Writeln(Checks,' checks, ',Failures,' failed');

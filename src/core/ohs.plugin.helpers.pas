@@ -113,6 +113,44 @@ type
     function GetCellText(const aRow: IOhsContext; aField: POhsChar): POhsChar; stdcall;
   end;
 
+  TOhsFieldTextEvent = function(const aField: string; aRecord, aDecimals: Integer): string of object;
+  TOhsFieldNumberEvent = function(const aField: string; aRecord: Integer; out aValue: Double): Boolean of object;
+  TOhsFieldTotalEvent = function(const aField: string; aValue: Double): string of object;
+
+  { IOhsFieldProvider calling methods. Without aNumber a field has no values to
+    compare (a text field); without aTotal the host writes totals itself. }
+  TOhsFieldProvider = class(TInterfacedObject, IOhsFieldProvider)
+  private
+    FText: TOhsFieldTextEvent;
+    FNumber: TOhsFieldNumberEvent;
+    FTotal: TOhsFieldTotalEvent;
+    FValue: string;
+  public
+    constructor Create(aText: TOhsFieldTextEvent; aNumber: TOhsFieldNumberEvent = nil;
+      aTotal: TOhsFieldTotalEvent = nil);
+    function GetFieldText(aField: POhsChar; aRecord, aDecimals: Integer): POhsChar; stdcall;
+    function GetFieldNumber(aField: POhsChar; aRecord: Integer; out aValue: Double): LongBool; stdcall;
+    function GetTotalText(aField: POhsChar; aValue: Double): POhsChar; stdcall;
+  end;
+
+  { Reads a record set by field name. Count is 0 when there is none. }
+  TOhsRecordReader = class
+  private
+    FRecords: IOhsRecords;
+    FNames: TStringList;
+    function Field(const aName: string): Integer;
+  public
+    constructor Create(const aRecords: IOhsRecords);
+    destructor Destroy; override;
+    function Count: Integer;
+    function Text(aRecord: Integer; const aField: string): string;
+    function Number(aRecord: Integer; const aField: string): Double;
+    function RecordNumber(aRecord: Integer): Integer;
+    // The first record whose aField has the text aValue (ignoring case); -1 for none
+    function Find(const aField, aValue: string): Integer;
+    property Records: IOhsRecords read FRecords;
+  end;
+
   TOhsControlEventProc = procedure(const aControl: IOhsControl; aEvent: Integer) of object;
 
   { IOhsControlEvents calling a method. }
@@ -134,6 +172,7 @@ type
     FSubscriptions: array of Integer;
     FCommands: TInterfaceList; // keeps the commands alive
     FCommandObjects: TList;
+    FFields: array of Integer;
   protected
     procedure DoInitialize; virtual; abstract;
     procedure DoFinalize; virtual;
@@ -151,6 +190,17 @@ type
     function HasLocation(const aLocation: string): Boolean;
     procedure ShowMessage(const aText: string; aKind: Integer = OHS_MSG_INFO);
     procedure Log(const aText: string);
+    // The host's data and fields; nil when the host has none (IOhsDataAccess, IOhsFields)
+    function Data: IOhsDataAccess;
+    function Fields: IOhsFields;
+    // A record set; aFilter in pairs: field or parameter, value. nil when there is none.
+    function OpenRecords(const aName: string; const aFilter: array of string): IOhsRecords;
+    // The data version of the host; 0 when it lends none
+    function DataVersion: Integer;
+    // A field of the records of aRecordSet; it goes when the plugin is finalized
+    function AddField(const aRecordSet, aKey, aTitle: string; aKind, aWidth: Integer;
+      aText: TOhsFieldTextEvent; aNumber: TOhsFieldNumberEvent = nil; aTotal: TOhsFieldTotalEvent = nil): Integer;
+    procedure FieldsChanged;
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -399,6 +449,137 @@ begin
   end;
 end;
 
+{ TOhsFieldProvider }
+
+constructor TOhsFieldProvider.Create(aText: TOhsFieldTextEvent; aNumber: TOhsFieldNumberEvent;
+  aTotal: TOhsFieldTotalEvent);
+begin
+  inherited Create;
+  FText:=aText;
+  FNumber:=aNumber;
+  FTotal:=aTotal;
+end;
+
+function TOhsFieldProvider.GetFieldText(aField: POhsChar; aRecord, aDecimals: Integer): POhsChar; stdcall;
+begin
+  try
+    if Assigned(FText) then
+      FValue:=FText(OhsStr(aField),aRecord,aDecimals)
+    else
+      FValue:='';
+  except
+    FValue:='';
+  end;
+  Result:=POhsChar(FValue);
+end;
+
+function TOhsFieldProvider.GetFieldNumber(aField: POhsChar; aRecord: Integer; out aValue: Double): LongBool; stdcall;
+begin
+  aValue:=0;
+  Result:=False;
+  try
+    if Assigned(FNumber) then
+      Result:=FNumber(OhsStr(aField),aRecord,aValue);
+  except
+    aValue:=0;
+    Result:=False;
+  end;
+end;
+
+function TOhsFieldProvider.GetTotalText(aField: POhsChar; aValue: Double): POhsChar; stdcall;
+begin
+  try
+    if Assigned(FTotal) then
+      FValue:=FTotal(OhsStr(aField),aValue)
+    else
+      FValue:='';
+  except
+    FValue:='';
+  end;
+  Result:=POhsChar(FValue);
+end;
+
+{ TOhsRecordReader }
+
+constructor TOhsRecordReader.Create(const aRecords: IOhsRecords);
+begin
+  inherited Create;
+  FRecords:=aRecords;
+  FNames:=TStringList.Create;
+  FNames.CaseSensitive:=False;
+end;
+
+destructor TOhsRecordReader.Destroy;
+begin
+  FNames.Free;
+  FRecords:=nil;
+  inherited Destroy;
+end;
+
+function TOhsRecordReader.Field(const aName: string): Integer;
+var
+  i: Integer;
+begin
+  i:=FNames.IndexOf(aName);
+  if i>=0 then
+    Exit(PtrInt(FNames.Objects[i]));
+  if FRecords=nil then
+    Result:=-1
+  else
+    Result:=FRecords.FieldIndex(POhsChar(UTF8String(aName)));
+  FNames.AddObject(aName,TObject(PtrInt(Result)));
+end;
+
+function TOhsRecordReader.Count: Integer;
+begin
+  if FRecords=nil then
+    Result:=0
+  else
+    Result:=FRecords.GetRecordCount;
+end;
+
+function TOhsRecordReader.Text(aRecord: Integer; const aField: string): string;
+var
+  f: Integer;
+begin
+  f:=Field(aField);
+  if f<0 then
+    Result:=''
+  else
+    Result:=OhsStr(FRecords.GetText(aRecord,f));
+end;
+
+function TOhsRecordReader.Number(aRecord: Integer; const aField: string): Double;
+var
+  f: Integer;
+begin
+  f:=Field(aField);
+  if f<0 then
+    Result:=0
+  else
+    Result:=FRecords.GetNumber(aRecord,f);
+end;
+
+function TOhsRecordReader.RecordNumber(aRecord: Integer): Integer;
+begin
+  if FRecords=nil then
+    Result:=-1
+  else
+    Result:=FRecords.GetRecordNumber(aRecord);
+end;
+
+function TOhsRecordReader.Find(const aField, aValue: string): Integer;
+var
+  f: Integer;
+begin
+  f:=Field(aField);
+  if f>=0 then
+    for Result:=0 to Count-1 do
+      if SameText(OhsStr(FRecords.GetText(Result,f)),aValue) then
+        Exit;
+  Result:=-1;
+end;
+
 { TOhsPlugin }
 
 constructor TOhsPlugin.Create(const aId, aName, aVersion: string);
@@ -452,19 +633,27 @@ end;
 
 function TOhsPlugin.AddColumn(const aLocation, aTitle, aField: string; aWidth: Integer;
   aHandler: TOhsCellTextEvent): Integer;
-begin
-  Result:=0;
-  if FHost<>nil then
-    Result:=FHost.UI.AddColumn(POhsChar(UTF8String(aLocation)),POhsChar(UTF8String(aTitle)),
-      POhsChar(UTF8String(aField)),aWidth,TOhsCellProvider.Create(aHandler));
-end;
-
-function TOhsPlugin.Subscribe(const aEvent: string; aHandler: TOhsHostEvent): Integer;
+var
+  lProvider: IOhsCellProvider;
 begin
   Result:=0;
   if FHost=nil then
     Exit;
-  Result:=FHost.Subscribe(POhsChar(UTF8String(aEvent)),TOhsEventSink.Create(aHandler));
+  // Held here, so one the host refuses is freed again: a const parameter counts no reference.
+  lProvider:=TOhsCellProvider.Create(aHandler);
+  Result:=FHost.UI.AddColumn(POhsChar(UTF8String(aLocation)),POhsChar(UTF8String(aTitle)),
+    POhsChar(UTF8String(aField)),aWidth,lProvider);
+end;
+
+function TOhsPlugin.Subscribe(const aEvent: string; aHandler: TOhsHostEvent): Integer;
+var
+  lSink: IOhsEventSink;
+begin
+  Result:=0;
+  if FHost=nil then
+    Exit;
+  lSink:=TOhsEventSink.Create(aHandler);
+  Result:=FHost.Subscribe(POhsChar(UTF8String(aEvent)),lSink);
   if Result<>0 then
   begin
     SetLength(FSubscriptions,Length(FSubscriptions)+1);
@@ -487,6 +676,83 @@ procedure TOhsPlugin.Log(const aText: string);
 begin
   if FHost<>nil then
     FHost.Log(POhsChar(UTF8String(aText)));
+end;
+
+function TOhsPlugin.Data: IOhsDataAccess;
+begin
+  Result:=nil;
+  if FHost<>nil then
+    Supports(FHost,IOhsDataAccess,Result);
+end;
+
+function TOhsPlugin.Fields: IOhsFields;
+begin
+  Result:=nil;
+  if FHost<>nil then
+    Supports(FHost,IOhsFields,Result);
+end;
+
+function TOhsPlugin.OpenRecords(const aName: string; const aFilter: array of string): IOhsRecords;
+var
+  lData: IOhsDataAccess;
+  lFilter: TOhsContext;
+  lIntf: IOhsContext;
+  i: Integer;
+begin
+  Result:=nil;
+  lData:=Data;
+  if lData=nil then
+    Exit;
+  lFilter:=TOhsContext.Create;
+  lIntf:=lFilter;
+  i:=0;
+  while i<High(aFilter) do
+  begin
+    lFilter.SetValue(aFilter[i],aFilter[i+1]);
+    Inc(i,2);
+  end;
+  Result:=lData.OpenRecords(POhsChar(UTF8String(aName)),lIntf);
+end;
+
+function TOhsPlugin.DataVersion: Integer;
+var
+  lData: IOhsDataAccess;
+begin
+  lData:=Data;
+  if lData=nil then
+    Result:=0
+  else
+    Result:=lData.GetDataVersion;
+end;
+
+function TOhsPlugin.AddField(const aRecordSet, aKey, aTitle: string; aKind, aWidth: Integer;
+  aText: TOhsFieldTextEvent; aNumber: TOhsFieldNumberEvent; aTotal: TOhsFieldTotalEvent): Integer;
+var
+  lFields: IOhsFields;
+  lProvider: IOhsFieldProvider;
+begin
+  Result:=0;
+  lFields:=Fields;
+  if lFields=nil then
+    Exit;
+  // Held here, so a provider the host refuses is freed again: a const parameter counts no reference.
+  lProvider:=TOhsFieldProvider.Create(aText,aNumber,aTotal);
+  Result:=lFields.AddField(POhsChar(UTF8String(aRecordSet)),POhsChar(UTF8String(aKey)),
+    POhsChar(UTF8String(aTitle)),aKind,aWidth,lProvider);
+  if Result<>0 then
+  begin
+    SetLength(FFields,Length(FFields)+1);
+    FFields[High(FFields)]:=Result;
+  end;
+end;
+
+procedure TOhsPlugin.FieldsChanged;
+var
+  lFields: IOhsFields;
+begin
+  lFields:=Fields;
+  if lFields<>nil then
+    lFields.FieldsChanged;
 end;
 
 function TOhsPlugin.GetInfo(aKey: POhsChar): POhsChar; stdcall;
@@ -522,6 +788,11 @@ begin
     for i:=0 to High(FSubscriptions) do
       FHost.Unsubscribe(FSubscriptions[i]);
   FSubscriptions:=nil;
+  if FHost<>nil then
+    for i:=0 to High(FFields) do
+      if Fields<>nil then
+        Fields.RemoveField(FFields[i]);
+  FFields:=nil;
   for i:=0 to FCommandObjects.Count-1 do
     TOhsCommand(FCommandObjects[i]).UI:=nil;
   FCommandObjects.Clear;

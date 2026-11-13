@@ -26,6 +26,10 @@
         <UnitName Value="ohs.plugin.helpers"/>
       </Item>
       <Item>
+        <Filename Value="..\..\src\core\ohs.plugin.data.pas"/>
+        <UnitName Value="ohs.plugin.data"/>
+      </Item>
+      <Item>
         <Filename Value="..\..\src\core\ohs.plugin.registry.pas"/>
         <UnitName Value="ohs.plugin.registry"/>
       </Item>

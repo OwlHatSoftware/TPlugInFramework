@@ -24,7 +24,7 @@ unit ohs.plugin.registry;
 interface
 
 uses
-  Classes, SysUtils, ohs.plugin.api, ohs.plugin.helpers;
+  Classes, SysUtils, ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data;
 
 type
   { A parsed location, '<kind>:<target>[/<path>...]'. 'ribbon:Home/Plugins' has
@@ -131,6 +131,7 @@ type
     FSubscriptions: TList;
     FNextHandle: Integer;
     FInfo: TStringList;
+    FData: TOhsDataRegistry;
     FOnMessage: TOhsMessageEvent;
     FOnLog: TOhsLogEvent;
     FOnGetContext: TOhsContextEvent;
@@ -177,6 +178,8 @@ type
     property Items[aIndex: Integer]: TOhsContribution read GetItem;
     // Answers to IOhsHost.GetInfo, as name=value
     property Info: TStringList read FInfo;
+    // The data the host lends and the fields plugins added; owned
+    property Data: TOhsDataRegistry read FData;
     property OnMessage: TOhsMessageEvent read FOnMessage write FOnMessage;
     property OnLog: TOhsLogEvent read FOnLog write FOnLog;
     property OnGetContext: TOhsContextEvent read FOnGetContext write FOnGetContext;
@@ -184,11 +187,12 @@ type
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
-  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI)
+  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
     FInfoValue: string;
+    FNamesValue: string;
   public
     constructor Create(aRegistry: TOhsUIRegistry; const aName: string);
     procedure Detach;
@@ -211,6 +215,15 @@ type
     procedure Remove(aHandle: Integer); stdcall;
     procedure CommandChanged(const aCommand: IOhsCommand); stdcall;
     procedure ColumnChanged(aHandle: Integer); stdcall;
+    // IOhsDataAccess
+    function GetRecordSets: POhsChar; stdcall;
+    function OpenRecords(aName: POhsChar; const aFilter: IOhsContext): IOhsRecords; stdcall;
+    function GetDataVersion: Integer; stdcall;
+    // IOhsFields
+    function AddField(aRecordSet, aKey, aTitle: POhsChar; aKind, aWidth: Integer;
+      const aProvider: IOhsFieldProvider): Integer; stdcall;
+    procedure RemoveField(aHandle: Integer); stdcall;
+    procedure FieldsChanged; stdcall;
     property Name: string read FName write FName;
     property Registry: TOhsUIRegistry read FRegistry;
   end;
@@ -378,6 +391,8 @@ begin
   FSubscriptions:=TList.Create;
   FInfo:=TStringList.Create;
   FInfo.Values[OHS_HOST_UI]:='none';
+  FData:=TOhsDataRegistry.Create;
+  FData.OnLog:=Log;
 end;
 
 destructor TOhsUIRegistry.Destroy;
@@ -394,6 +409,7 @@ begin
   for i:=0 to FAdapters.Count-1 do
     TOhsUIAdapter(FAdapters[i]).FRegistry:=nil;
   FAdapters.Free;
+  FData.Free;
   FInfo.Free;
   inherited Destroy;
 end;
@@ -630,6 +646,7 @@ begin
       lItem.Free;
     end;
   end;
+  FData.RemoveOwner(aOwner);
   UnsubscribeOwner(aOwner);
 end;
 
@@ -991,6 +1008,72 @@ begin
   if FRegistry<>nil then
     try
       FRegistry.ColumnChanged(aHandle);
+    except
+    end;
+end;
+
+function TOhsPluginSite.GetRecordSets: POhsChar; stdcall;
+begin
+  FNamesValue:='';
+  if FRegistry<>nil then
+    try
+      FNamesValue:=FRegistry.Data.RecordSetNames;
+    except
+      FNamesValue:='';
+    end;
+  Result:=POhsChar(FNamesValue);
+end;
+
+function TOhsPluginSite.OpenRecords(aName: POhsChar; const aFilter: IOhsContext): IOhsRecords; stdcall;
+begin
+  Result:=nil;
+  if FRegistry<>nil then
+    try
+      Result:=FRegistry.Data.OpenRecords(OhsStr(aName),aFilter);
+    except
+      Result:=nil;
+    end;
+end;
+
+function TOhsPluginSite.GetDataVersion: Integer; stdcall;
+begin
+  if FRegistry=nil then
+    Result:=0
+  else
+    Result:=FRegistry.Data.Version;
+end;
+
+function TOhsPluginSite.AddField(aRecordSet, aKey, aTitle: POhsChar; aKind, aWidth: Integer;
+  const aProvider: IOhsFieldProvider): Integer; stdcall;
+begin
+  Result:=0;
+  if FRegistry<>nil then
+    try
+      Result:=FRegistry.Data.AddField(Self,OhsStr(aRecordSet),OhsStr(aKey),OhsStr(aTitle),aKind,aWidth,
+        aProvider);
+    except
+      on E: Exception do
+      begin
+        FRegistry.Log('AddField failed: '+E.Message);
+        Result:=0;
+      end;
+    end;
+end;
+
+procedure TOhsPluginSite.RemoveField(aHandle: Integer); stdcall;
+begin
+  if FRegistry<>nil then
+    try
+      FRegistry.Data.RemoveField(aHandle,Self);
+    except
+    end;
+end;
+
+procedure TOhsPluginSite.FieldsChanged; stdcall;
+begin
+  if FRegistry<>nil then
+    try
+      FRegistry.Data.FieldsChanged;
     except
     end;
 end;

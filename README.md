@@ -173,6 +173,52 @@ end.
   `Panel.SetEvents` gets clicks and changes of all of them.
 - `DoFinalize`: let go of every host interface you keep (panels, controls). The host removes what
   you added.
+- Data and fields: see below. `Data` and `Fields` are nil on a host that has none.
+
+## Data and fields
+
+A host may lend its data to plugins and take fields from them. Both came after the first version of
+the API and are asked for, so a plugin also runs on a host without them:
+
+| Interface | What |
+| --- | --- |
+| `IOhsDataAccess` | Record sets by name: read-only tables of text and numbers, copied when opened |
+| `IOhsFields` | Fields a plugin adds to the records of a record set, which the host shows with its own |
+
+```pascal
+// host: register what it lends, and listen to the fields
+Registry.Data.RegisterRecords('activities', ActivityRecords);  // function(const aFilter: IOhsContext): TOhsRecords
+Registry.Data.OnCheckField := CheckField;          // refuse keys the host has
+Registry.Data.OnFieldsChanged := FieldsAddedOrRemoved;
+Registry.Data.OnValuesChanged := ShowFieldsAgain;
+Registry.Data.DataChanged;                         // after each change: the version goes up
+
+function TMyHost.ActivityRecords(const aFilter: IOhsContext): TOhsRecords;
+begin
+  Result := TOhsRecords.Create('activities', ['code', 'duration'], [OHS_VALUE_TEXT, OHS_VALUE_NUMBER]);
+  for i := 0 to Count - 1 do
+  begin
+    Result.AddRecord(i);                           // its record number, which fields get
+    Result.Put('code', Codes[i]);
+    Result.PutNumber('duration', Durations[i]);
+  end;
+end;
+
+// plugin: read, and add a field
+lReader := TOhsRecordReader.Create(OpenRecords('activities', ['code', 'A100']));
+AddField('activities', 'my_twice', 'Twice', OHS_VALUE_NUMBER, 60, TwiceText, TwiceValue);
+```
+
+- Values have a kind: `OHS_VALUE_TEXT`, `_NUMBER`, `_DATE` (a `TDateTime` as a Double, text
+  `yyyy-mm-dd`) and `_BOOLEAN` (0 or 1, text `true` or `false`). Numbers are written with a point.
+- A filter is pairs of names and values: a name that is a field keeps the records with that text
+  (ignoring case); any other name is a parameter the record set may read.
+- A record set is a copy. `DataVersion` goes up with each `DataChanged`, so a plugin can keep what it
+  worked out until the version changes.
+- A field provider gets the record number (`GetRecordNumber`) of a record, a number of decimals
+  (-1 for as it comes), and may write totals (`GetTotalText`, '' to leave it to the host).
+- A key another plugin has is refused, and so is any key `OnCheckField` refuses. A plugin's fields go
+  when it is unloaded.
 
 ## Demo
 

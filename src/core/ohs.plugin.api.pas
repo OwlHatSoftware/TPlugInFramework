@@ -34,7 +34,22 @@
     gantt:<id>                  a column on the table of an ohsGantt chart
 
   Unknown kinds are kept by the host and handed to an adapter registered later, so a
-  host can add its own kinds without changing this unit. }
+  host can add its own kinds without changing this unit.
+
+  Data and fields
+
+  A host may also lend its data and take fields, through two more interfaces of the
+  IOhsHost a plugin gets. They came after the first version, so a plugin asks for them:
+
+    if Supports(aHost, IOhsDataAccess, lData) then ...
+    if Supports(aHost, IOhsFields, lFields) then ...
+
+  IOhsDataAccess opens record sets by name ('activities', 'resources', ...): tables
+  of text and numbers, a copy of the moment they were opened. Which record sets there
+  are, and their fields, is the host's to say (GetRecordSets, and the record set
+  itself). IOhsFields adds a field to the records of a record set: the host shows it
+  with its own fields, so it can be a column, and be filtered, sorted and reported on.
+  Both are read only: a plugin changes nothing through them. }
 unit ohs.plugin.api;
 
 {$IFDEF FPC}
@@ -118,6 +133,15 @@ const
   OHS_CTX_ROW          = 'row';        // a grid row index
   OHS_CTX_ACTIVITY_CODE = 'activity.code';
   OHS_CTX_ACTIVITY_NAME = 'activity.name';
+
+  // Kinds of values: of the fields of a record set, and of a field a plugin adds.
+  // A number is a Double. A date is a Double too: days since 30 December 1899 (a
+  // TDateTime), 0 for none; its text is yyyy-mm-dd. A boolean is 0 or 1, its text
+  // 'true' or 'false'. Number texts have a point for decimals and no thousands.
+  OHS_VALUE_TEXT       = 0;
+  OHS_VALUE_NUMBER     = 1;
+  OHS_VALUE_DATE       = 2;
+  OHS_VALUE_BOOLEAN    = 3;
 
 type
   POhsChar = PAnsiChar; // always UTF-8
@@ -237,6 +261,63 @@ type
     function GetContext: IOhsContext; stdcall;
     function Subscribe(aEvent: POhsChar; const aSink: IOhsEventSink): Integer; stdcall;
     procedure Unsubscribe(aHandle: Integer); stdcall;
+  end;
+
+  { A record set the host lent: a table of records, each a value per field, copied
+    when it was opened. Records and fields count from 0. Text and number of a value
+    out of range are '' and 0. }
+  IOhsRecords = interface
+    ['{B0D05B5E-5602-49AC-B196-CA2BC39CB2F1}']
+    function GetName: POhsChar; stdcall;
+    function GetRecordCount: Integer; stdcall;
+    function GetFieldCount: Integer; stdcall;
+    function GetFieldName(aField: Integer): POhsChar; stdcall;
+    function GetFieldKind(aField: Integer): Integer; stdcall;   // OHS_VALUE_*
+    // -1 when there is no such field
+    function FieldIndex(aName: POhsChar): Integer; stdcall;
+    function GetText(aRecord, aField: Integer): POhsChar; stdcall;
+    function GetNumber(aRecord, aField: Integer): Double; stdcall;
+    // Where the record is in the whole record set, unfiltered: the record number
+    // the host passes to a field provider. -1 for a record set without numbers.
+    function GetRecordNumber(aRecord: Integer): Integer; stdcall;
+  end;
+
+  { The host's data, read only. Supported by the IOhsHost of a host that lends it. }
+  IOhsDataAccess = interface
+    ['{8887DF07-7AE5-4C8C-A56C-13017B1C1248}']
+    // The names of the record sets there are, separated by #10
+    function GetRecordSets: POhsChar; stdcall;
+    // A copy of a record set; nil when there is none of that name. Each value of
+    // aFilter whose key is a field keeps only the records with that text (ignoring
+    // case); other keys are parameters the record set may take. aFilter may be nil.
+    function OpenRecords(aName: POhsChar; const aFilter: IOhsContext): IOhsRecords; stdcall;
+    // Goes up each time the data changes, so a plugin knows when what it opened or
+    // worked out before is out of date.
+    function GetDataVersion: Integer; stdcall;
+  end;
+
+  { Implemented by a plugin for the fields it adds. aRecord is the record number
+    in the record set the field belongs to (IOhsRecords.GetRecordNumber). }
+  IOhsFieldProvider = interface
+    ['{946B0FB4-2441-44AE-8B2F-E0F30DB2CB8D}']
+    // aDecimals: for a number, -1 for as it comes
+    function GetFieldText(aField: POhsChar; aRecord, aDecimals: Integer): POhsChar; stdcall;
+    // False when the record has no value
+    function GetFieldNumber(aField: POhsChar; aRecord: Integer; out aValue: Double): LongBool; stdcall;
+    // A total of the field, such as a report's, as text; '' to let the host write it
+    function GetTotalText(aField: POhsChar; aValue: Double): POhsChar; stdcall;
+  end;
+
+  { Fields a plugin adds to the records of the host. Supported by the IOhsHost of a
+    host that takes them. Handles are never 0; 0 means the call failed, such as for
+    a key the host or another plugin already has. A field goes with its plugin. }
+  IOhsFields = interface
+    ['{F21C0F14-F1FC-4EE8-B064-8AF9A2D05058}']
+    function AddField(aRecordSet, aKey, aTitle: POhsChar; aKind, aWidth: Integer;
+      const aProvider: IOhsFieldProvider): Integer; stdcall;
+    procedure RemoveField(aHandle: Integer); stdcall;
+    // Call after the values of the plugin's fields changed
+    procedure FieldsChanged; stdcall;
   end;
 
   { The plugin. Initialize is where it adds its commands and panels; Finalize
