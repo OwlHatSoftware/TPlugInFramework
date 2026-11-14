@@ -40,6 +40,11 @@ const
     '.ohs-panel-row { display: flex; flex-direction: row; align-items: center; gap: 4px; }'+LineEnding+
     '.ohs-panel-group { display: flex; flex-direction: column; gap: 4px; padding: 4px; }'+LineEnding+
     '.ohs-list { min-height: 100px; }'+LineEnding+
+    '.ohs-edit { min-width: 120px; }'+LineEnding+
+    '.ohs-combo { min-width: 120px; }'+LineEnding+
+    '.ohs-panel-row .ohs-edit { flex-grow: 1; }'+LineEnding+
+    '.ohs-memo { min-height: 80px; font-family: Consolas, "DejaVu Sans Mono", monospace; }'+LineEnding+
+    '.ohs-window .ohs-memo { flex-grow: 1; }'+LineEnding+
     '.ohs-table { display: flex; flex-direction: column; overflow: auto; min-height: 80px; flex-grow: 1; border: 1px solid #c8c8c8; }'+LineEnding+
     '.ohs-table-row { display: flex; flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; }'+LineEnding+
     '.ohs-table-head { font-weight: bold; }'+LineEnding+
@@ -47,7 +52,8 @@ const
     '.ohs-table-right { text-align: right; }'+LineEnding+
     '.ohs-table-picked { background-color: #cce4f7; }'+LineEnding+
     '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }'+LineEnding+
-    '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }';
+    '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
+    '.ohs-tab > * { flex-shrink: 0; }';
 
 type
   { Base for the Fresnel adapters: knows when components it relies on are freed. }

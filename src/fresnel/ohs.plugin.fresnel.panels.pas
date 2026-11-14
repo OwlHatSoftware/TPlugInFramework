@@ -34,6 +34,9 @@ const
   cOhsTableRightClass = 'ohs-table-right';
   cOhsTablePickedClass = 'ohs-table-picked';
   cOhsListClass = 'ohs-list';
+  cOhsEditClass = 'ohs-edit';
+  cOhsMemoClass = 'ohs-memo';
+  cOhsComboClass = 'ohs-combo';
 
 type
   TOhsFresnelPanel = class;
@@ -628,13 +631,14 @@ begin
         begin
           lElement:=TEdit.Create(Owner);
           TEdit(lElement).PlaceHolder:=lCaption;
+          lElement.AddCSSClass(cOhsEditClass);
           TEdit(lElement).OnChange:=lControl.Changed;
         end;
       OHS_CTRL_MEMO:
         begin
           lElement:=TMemo.Create(Owner);
           TMemo(lElement).Text:=lCaption;
-          TMemo(lElement).Style:='height: 80px';
+          lElement.AddCSSClass(cOhsMemoClass);
           TMemo(lElement).OnChange:=lControl.Changed;
         end;
       OHS_CTRL_CHECKBOX:
@@ -646,6 +650,7 @@ begin
       OHS_CTRL_COMBOBOX:
         begin
           lElement:=TComboBox.Create(Owner);
+          lElement.AddCSSClass(cOhsComboClass);
           TComboBox(lElement).OnChange:=lControl.Changed;
         end;
       OHS_CTRL_GROUP:
