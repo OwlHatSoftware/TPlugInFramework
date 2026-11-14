@@ -580,12 +580,31 @@ begin
   end;
 end;
 
+type
+  { The licences a host knows: none, until Allow. }
+  THostLicenses = class
+  public
+    Allow: Boolean;
+    Asked: Integer;
+    function Check(const aFileName: string; aProduct: Integer; out aReason: string): Boolean;
+  end;
+
+function THostLicenses.Check(const aFileName: string; aProduct: Integer; out aReason: string): Boolean;
+begin
+  Asked:=aProduct;
+  Result:=Allow;
+  if not Result then
+    aReason:=Format('no licence for %d',[aProduct]);
+end;
+
 procedure TestLibraries(const aDir: string);
 var
   lRegistry: TOhsUIRegistry;
   lManager: TOhsPluginManager;
   lToolbar: TFakeAdapter;
   lHello: TOhsLoadedPlugin;
+  lLicenses: THostLicenses;
+  lHelloFile: string;
 begin
   lRegistry:=TOhsUIRegistry.Create;
   lManager:=TOhsPluginManager.Create(lRegistry);
@@ -595,13 +614,37 @@ begin
     Check(lManager.LoadFromDirectory(aDir)=2,'two plugin libraries load: '+lManager.LastError);
     lHello:=lManager.FindPlugin('com.owlhat.demo.hello');
     Check(lHello<>nil,'hello plugin found by id');
+    lHelloFile:='';
+    if lHello<>nil then
+      lHelloFile:=lHello.FileName;
     Check(lToolbar.Shown.Count=3,'hello plugin put three items on the toolbar');
     Check(lRegistry.Count>3,'and kept the others for locations to come');
     if lHello<>nil then
       Check(lManager.LoadPlugin(lHello.FileName)=nil,'loading it twice is refused');
     Check(lManager.LoadPlugin(ParamStr(0))=nil,'a library without the entry point is refused');
+    if lHello<>nil then
+      Check(lHello.Product=900,'hello says which product its licence is for');
+    Check((lManager.Count<2) or (lManager[0].Product=0) or (lManager[1].Product=0),
+      'the other needs no licence');
     lManager.UnloadAll;
     Check((lRegistry.Count=0) and (lToolbar.Shown.Count=0),'libraries unloaded cleanly');
+    // A host that checks licences: hello is refused before its code runs, the other loads.
+    lLicenses:=THostLicenses.Create;
+    try
+      lManager.OnLicense:=lLicenses.Check;
+      Check(lManager.LoadFromDirectory(aDir)=1,'only the plugin without a licence need loads');
+      Check(lManager.FindPlugin('com.owlhat.demo.hello')=nil,'hello is not loaded');
+      Check(lLicenses.Asked=900,'the host was asked about its product');
+      Check(Pos('no licence for 900',lManager.LastError)>0,'and says why: '+lManager.LastError);
+      Check(lToolbar.Shown.Count=0,'hello added nothing');
+      lLicenses.Allow:=True;
+      lHello:=lManager.LoadPlugin(lHelloFile);
+      Check(lHello<>nil,'with a licence it loads');
+      lManager.UnloadAll;
+      lManager.OnLicense:=nil;
+    finally
+      lLicenses.Free;
+    end;
   finally
     lManager.Free;
     lToolbar.Free;
@@ -702,6 +745,37 @@ begin
     Result:='C:\out\'+aFileName;
 end;
 
+type
+  { A plugin that refuses to start, as one without its licence does. }
+  TRefusingPlugin = class(TOhsPlugin)
+  protected
+    procedure DoInitialize; override;
+  end;
+
+procedure TRefusingPlugin.DoInitialize;
+begin
+  raise Exception.Create('no licence for the refusing plugin');
+end;
+
+procedure TestRefusal;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  try
+    Check(lManager.AddPlugin(TRefusingPlugin.Create('test.refusing','Refusing','1.0'))=nil,
+      'a plugin that raises in DoInitialize does not load');
+    Check(lManager.LastError='no licence for the refusing plugin',
+      'and its own reason is the error: '+lManager.LastError);
+    Check(lManager.Count=0,'nothing kept');
+  finally
+    lManager.Free;
+    lRegistry.Free;
+  end;
+end;
+
 procedure TestPreferences;
 var
   lRegistry: TOhsUIRegistry;
@@ -749,6 +823,7 @@ begin
   TestStore;
   TestSeries;
   TestPreferences;
+  TestRefusal;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));
   Writeln(Checks,' checks, ',Failures,' failed');

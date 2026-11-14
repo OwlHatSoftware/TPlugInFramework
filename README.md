@@ -114,6 +114,13 @@ On closing: free the manager first (it unloads the plugins while their controls 
 the adapters, then the registry, then let the form free its controls. `TOhsPluginManager.AddPlugin`
 adds a plugin compiled into the host, which goes through the same steps without a library.
 
+Licensed plugins: a library sold on its own exports `OhsPluginProduct` (`OHS_PLUGIN_PRODUCT`) as well, a
+`function: Integer; stdcall` giving the product number of its licence. Set `Plugins.OnLicense` to check
+that licence: the manager asks it before it calls the entry point, and unloads the library again when the
+answer is no (the reason goes to `LastError` and `OnError`). Without `OnLicense` every library loads.
+`TOhsLoadedPlugin.Product` says which product a loaded plugin is for. The plugin should check its licence
+again itself, in `DoInitialize`: the host's check keeps an unlicensed plugin out, it does not protect it.
+
 ## Plugin
 
 A library that requires only the package `ohspluginframework`:
@@ -185,6 +192,8 @@ end.
 - `DoFinalize`: let go of every host interface you keep (panels, controls). The host removes what
   you added.
 - Data and fields: see below. `Data` and `Fields` are nil on a host that has none.
+- A plugin sold on its own: export `OhsPluginProduct` too (see Host), and check the licence again in
+  `DoInitialize`; raise there to stop, and the manager unloads the plugin with the message as the reason.
 
 ## Data and fields
 

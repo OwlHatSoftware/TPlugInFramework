@@ -939,6 +939,7 @@ begin
     on E: Exception do
     begin
       Log('Initialize failed: '+E.Message);
+      SetInfo(OHS_INFO_ERROR,E.Message);
       Result:=False;
     end;
   end;

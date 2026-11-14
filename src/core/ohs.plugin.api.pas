@@ -78,6 +78,11 @@ const
   // The name a plugin library exports its entry point under.
   OHS_PLUGIN_ENTRY = 'OhsPluginEntry';
 
+  // A plugin library sold on its own may also export a TOhsPluginProduct under this name: the number of
+  // the product its licence is for. The host checks that licence before it calls the entry point
+  // (TOhsPluginManager.OnLicense), and the plugin checks it again itself.
+  OHS_PLUGIN_PRODUCT = 'OhsPluginProduct';
+
   // Results of the entry point.
   OHS_OK               = 0;
   OHS_E_API_VERSION    = 1; // the plugin does not support the host's API version
@@ -89,6 +94,7 @@ const
   OHS_INFO_VERSION     = 'version';
   OHS_INFO_AUTHOR      = 'author';
   OHS_INFO_DESCRIPTION = 'description';
+  OHS_INFO_ERROR       = 'error';       // why Initialize returned False, when it says
 
   // Keys of IOhsHost.GetInfo
   OHS_HOST_NAME        = 'host.name';
@@ -435,6 +441,9 @@ type
 
   { The function each plugin library exports as OHS_PLUGIN_ENTRY. }
   TOhsPluginEntry = function(aApiVersion: Integer; out aPlugin: IOhsPlugin): Integer; stdcall;
+
+  { The function a licensed plugin library exports as OHS_PLUGIN_PRODUCT; 0 is no licence needed. }
+  TOhsPluginProduct = function: Integer; stdcall;
 
 implementation
 

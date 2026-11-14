@@ -34,6 +34,7 @@ type
     FPlugin: IOhsPlugin;
     FSite: TOhsPluginSite;
     FSiteRef: IOhsHost; // keeps the site alive while the plugin is loaded
+    FProduct: Integer;
     FId: string;
     FName: string;
     FVersion: string;
@@ -47,15 +48,20 @@ type
     property Name: string read FName;
     property Version: string read FVersion;
     property Description: string read FDescription;
+    // The product its licence is for (OHS_PLUGIN_PRODUCT); 0 when it needs none
+    property Product: Integer read FProduct;
   end;
 
   TOhsPluginErrorEvent = procedure(const aFileName, aMessage: string) of object;
+  // True when there is a licence for aProduct; otherwise aReason says why not.
+  TOhsPluginLicenseEvent = function(const aFileName: string; aProduct: Integer; out aReason: string): Boolean of object;
 
   TOhsPluginManager = class
   private
     FRegistry: TOhsUIRegistry;
     FPlugins: TList;
     FOnError: TOhsPluginErrorEvent;
+    FOnLicense: TOhsPluginLicenseEvent;
     FLastError: string;
     function GetCount: Integer;
     function GetPlugin(aIndex: Integer): TOhsLoadedPlugin;
@@ -81,6 +87,8 @@ type
     property Plugins[aIndex: Integer]: TOhsLoadedPlugin read GetPlugin; default;
     property LastError: string read FLastError;
     property OnError: TOhsPluginErrorEvent read FOnError write FOnError;
+    // Asked before a licensed plugin library is started; without it every library loads.
+    property OnLicense: TOhsPluginLicenseEvent read FOnLicense write FOnLicense;
   end;
 
 implementation
@@ -121,6 +129,8 @@ begin
 end;
 
 function TOhsPluginManager.Start(aLoaded: TOhsLoadedPlugin): Boolean;
+var
+  lReason: string;
 begin
   Result:=False;
   try
@@ -150,7 +160,13 @@ begin
   try
     Result:=aLoaded.FPlugin.Initialize(aLoaded.FSiteRef);
     if not Result then
-      Error(aLoaded.FFileName,'Initialize returned False');
+    begin
+      // the plugin's own reason, such as no licence, when it gives one
+      lReason:=OhsStr(aLoaded.FPlugin.GetInfo(OHS_INFO_ERROR));
+      if lReason='' then
+        lReason:='Initialize returned False';
+      Error(aLoaded.FFileName,lReason);
+    end;
   except
     on E: Exception do
       Error(aLoaded.FFileName,'Initialize failed: '+E.Message);
@@ -187,8 +203,10 @@ function TOhsPluginManager.LoadPlugin(const aFileName: string): TOhsLoadedPlugin
 var
   lLib: TLibHandle;
   lEntry: TOhsPluginEntry;
+  lProductOf: TOhsPluginProduct;
   lPlugin: IOhsPlugin;
-  lCode: Integer;
+  lCode, lProduct: Integer;
+  lReason: string;
 begin
   Result:=nil;
   lLib:=dynlibs.LoadLibrary(aFileName);
@@ -203,6 +221,33 @@ begin
     UnloadLibrary(lLib);
     Error(aFileName,'not a plugin: it does not export '+OHS_PLUGIN_ENTRY);
     Exit;
+  end;
+  // A licensed plugin: no licence, and its code does not run at all.
+  lProduct:=0;
+  lProductOf:=TOhsPluginProduct(GetProcedureAddress(lLib,OHS_PLUGIN_PRODUCT));
+  if Assigned(lProductOf) then
+    try
+      lProduct:=lProductOf();
+    except
+      lProduct:=-1;
+    end;
+  if lProduct<0 then
+  begin
+    UnloadLibrary(lLib);
+    Error(aFileName,'its product cannot be read');
+    Exit;
+  end;
+  if (lProduct>0) and Assigned(FOnLicense) then
+  begin
+    lReason:='';
+    if not FOnLicense(aFileName,lProduct,lReason) then
+    begin
+      UnloadLibrary(lLib);
+      if lReason='' then
+        lReason:=Format('no licence for product %d',[lProduct]);
+      Error(aFileName,lReason);
+      Exit;
+    end;
   end;
   lPlugin:=nil;
   try
@@ -227,6 +272,7 @@ begin
   Result:=TOhsLoadedPlugin.Create;
   Result.FFileName:=aFileName;
   Result.FLibrary:=lLib;
+  Result.FProduct:=lProduct;
   Result.FPlugin:=lPlugin;
   lPlugin:=nil;
   if not Start(Result) then
