@@ -60,6 +60,7 @@ const
     '.ohs-chart-bar2 { flex-grow: 2; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 9px; background-color: #9fc0e6; }'+LineEnding+
     '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }'+LineEnding+
     '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
+    '.ohs-panel-row > .ohs-panel-group:only-child { flex-grow: 0; flex-basis: auto; align-self: flex-start; }'+LineEnding+
     '.ohs-tab > * { flex-shrink: 0; }';
 
 type

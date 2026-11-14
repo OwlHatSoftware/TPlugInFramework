@@ -179,7 +179,8 @@ end.
   row (`GetItemIndex`, `GetText`, `OHS_EVT_CHANGE`).
   `OHS_CTRL_CHART` draws bars by period, filled with `SetItems`: a line per period, its bars' heights as
   shares from 0 to 1 apart by #9 (the first bar strong, the others lighter).
-  Labels in a row of a group share a width, and groups side by side in a row share the row.
+  Labels in a row of a group share a width, and groups side by side in a row share the row. A group alone
+  in a row keeps the width and height of what is in it.
   `Panel.SetEvents` gets clicks and changes of all of them.
 - `DoFinalize`: let go of every host interface you keep (panels, controls). The host removes what
   you added.
