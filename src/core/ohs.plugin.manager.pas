@@ -145,6 +145,7 @@ begin
     Exit;
   end;
   aLoaded.FSite:=TOhsPluginSite.Create(FRegistry,aLoaded.FName);
+  aLoaded.FSite.Id:=aLoaded.FId;
   aLoaded.FSiteRef:=aLoaded.FSite;
   try
     Result:=aLoaded.FPlugin.Initialize(aLoaded.FSiteRef);

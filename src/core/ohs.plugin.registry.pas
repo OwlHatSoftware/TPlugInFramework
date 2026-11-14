@@ -132,6 +132,12 @@ type
   TOhsMessageEvent = procedure(aKind: Integer; const aText: string) of object;
   TOhsLogEvent = procedure(const aText: string) of object;
   TOhsContextEvent = procedure(aContext: TOhsContext) of object;
+  // A plugin's preference as JSON text, '' when there is none (IOhsPreferences)
+  TOhsPreferenceGetEvent = function(const aPlugin, aKey: string): string of object;
+  // Sets it ('' removes it); '' when done, otherwise why not
+  TOhsPreferenceSetEvent = function(const aPlugin, aKey, aJson: string): string of object;
+  // Asks the user for a file (IOhsDialogs); '' when cancelled
+  TOhsFileDialogEvent = function(aSave: Boolean; const aTitle, aFilter, aFileName: string): string of object;
 
   TOhsUIRegistry = class
   private
@@ -144,6 +150,9 @@ type
     FOnMessage: TOhsMessageEvent;
     FOnLog: TOhsLogEvent;
     FOnGetContext: TOhsContextEvent;
+    FOnGetPreference: TOhsPreferenceGetEvent;
+    FOnSetPreference: TOhsPreferenceSetEvent;
+    FOnFileDialog: TOhsFileDialogEvent;
     function NewHandle: Integer;
     function FindAdapter(const aLocation: TOhsLocation): TOhsUIAdapter;
     function AddItem(aOwner: TObject; aKind: TOhsContributionKind; const aLocation: string): TOhsContribution;
@@ -188,6 +197,12 @@ type
     procedure Publish(const aEvent: string; aContext: TOhsContext = nil);
     procedure Message(aKind: Integer; const aText: string);
     procedure Log(const aText: string);
+    // A plugin's preference, '' when there is none or the host keeps none
+    function Preference(const aPlugin, aKey: string): string;
+    // False when the host refuses: no preferences, no key, or aJson is not JSON
+    function SetPreference(const aPlugin, aKey, aJson: string): Boolean;
+    // The file the user picked, '' when cancelled or the host has no dialogs
+    function FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
     property Count: Integer read GetCount;
     property Items[aIndex: Integer]: TOhsContribution read GetItem;
     // Answers to IOhsHost.GetInfo, as name=value
@@ -197,18 +212,25 @@ type
     property OnMessage: TOhsMessageEvent read FOnMessage write FOnMessage;
     property OnLog: TOhsLogEvent read FOnLog write FOnLog;
     property OnGetContext: TOhsContextEvent read FOnGetContext write FOnGetContext;
+    property OnGetPreference: TOhsPreferenceGetEvent read FOnGetPreference write FOnGetPreference;
+    property OnSetPreference: TOhsPreferenceSetEvent read FOnSetPreference write FOnSetPreference;
+    property OnFileDialog: TOhsFileDialogEvent read FOnFileDialog write FOnFileDialog;
   end;
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
-  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite, IOhsSeries)
+  TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite, IOhsSeries,
+    IOhsPreferences, IOhsDialogs)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
+    FId: string;
     FInfoValue: string;
     FNamesValue: string;
     FStoreValue: string;
     FWriteResult: string;
+    FPreferenceValue: string;
+    FDialogValue: string;
   public
     constructor Create(aRegistry: TOhsUIRegistry; const aName: string);
     procedure Detach;
@@ -250,7 +272,15 @@ type
     function AddSeries(aLocation, aTitle: POhsChar; const aProvider: IOhsSeriesProvider): Integer; stdcall;
     procedure ShowSeries(aHandle: Integer; aShow: LongBool); stdcall;
     procedure SeriesChanged(aHandle: Integer); stdcall;
+    function SiteId: string;
+    // IOhsPreferences
+    function GetPreference(aKey: POhsChar): POhsChar; stdcall;
+    function SetPreference(aKey, aJson: POhsChar): LongBool; stdcall;
+    // IOhsDialogs
+    function FileDialog(aSave: LongBool; aTitle, aFilter, aFileName: POhsChar): POhsChar; stdcall;
     property Name: string read FName write FName;
+    // The plugin's id: its preferences are kept by it; the name when not set
+    property Id: string read FId write FId;
     property Registry: TOhsUIRegistry read FRegistry;
   end;
 
@@ -945,6 +975,56 @@ begin
     FOnLog(aText);
 end;
 
+function TOhsUIRegistry.Preference(const aPlugin, aKey: string): string;
+begin
+  Result:='';
+  if Assigned(FOnGetPreference) and (Trim(aKey)<>'') then
+    try
+      Result:=FOnGetPreference(aPlugin,aKey);
+    except
+      on E: Exception do
+      begin
+        Result:='';
+        Log(Format('Cannot read the preference %s of %s: %s',[aKey,aPlugin,E.Message]));
+      end;
+    end;
+end;
+
+function TOhsUIRegistry.SetPreference(const aPlugin, aKey, aJson: string): Boolean;
+var
+  lWhyNot: string;
+begin
+  if not Assigned(FOnSetPreference) then
+    lWhyNot:='the host keeps no preferences'
+  else if Trim(aKey)='' then
+    lWhyNot:='a key is needed'
+  else
+    try
+      lWhyNot:=FOnSetPreference(aPlugin,aKey,aJson);
+    except
+      on E: Exception do
+        lWhyNot:=E.Message;
+    end;
+  Result:=lWhyNot='';
+  if not Result then
+    Log(Format('Cannot keep the preference %s of %s: %s',[aKey,aPlugin,lWhyNot]));
+end;
+
+function TOhsUIRegistry.FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+begin
+  Result:='';
+  if Assigned(FOnFileDialog) then
+    try
+      Result:=FOnFileDialog(aSave,aTitle,aFilter,aFileName);
+    except
+      on E: Exception do
+      begin
+        Result:='';
+        Log('Cannot show a file dialog: '+E.Message);
+      end;
+    end;
+end;
+
 { TOhsPluginSite }
 
 constructor TOhsPluginSite.Create(aRegistry: TOhsUIRegistry; const aName: string);
@@ -1203,6 +1283,49 @@ begin
     except
       Result:=False;
     end;
+end;
+
+function TOhsPluginSite.SiteId: string;
+begin
+  if FId<>'' then
+    Result:=FId
+  else
+    Result:=FName;
+end;
+
+function TOhsPluginSite.GetPreference(aKey: POhsChar): POhsChar; stdcall;
+begin
+  FPreferenceValue:='';
+  if FRegistry<>nil then
+    try
+      FPreferenceValue:=FRegistry.Preference(SiteId,OhsStr(aKey));
+    except
+      FPreferenceValue:='';
+    end;
+  Result:=POhsChar(FPreferenceValue);
+end;
+
+function TOhsPluginSite.SetPreference(aKey, aJson: POhsChar): LongBool; stdcall;
+begin
+  Result:=False;
+  if FRegistry<>nil then
+    try
+      Result:=FRegistry.SetPreference(SiteId,OhsStr(aKey),OhsStr(aJson));
+    except
+      Result:=False;
+    end;
+end;
+
+function TOhsPluginSite.FileDialog(aSave: LongBool; aTitle, aFilter, aFileName: POhsChar): POhsChar; stdcall;
+begin
+  FDialogValue:='';
+  if FRegistry<>nil then
+    try
+      FDialogValue:=FRegistry.FileDialog(aSave,OhsStr(aTitle),OhsStr(aFilter),OhsStr(aFileName));
+    except
+      FDialogValue:='';
+    end;
+  Result:=POhsChar(FDialogValue);
 end;
 
 function TOhsPluginSite.WriteRecords(aRecordSet, aChange: POhsChar): POhsChar; stdcall;

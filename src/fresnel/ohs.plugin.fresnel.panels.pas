@@ -37,6 +37,13 @@ const
   cOhsEditClass = 'ohs-edit';
   cOhsMemoClass = 'ohs-memo';
   cOhsComboClass = 'ohs-combo';
+  cOhsLabelClass = 'ohs-label';
+  cOhsChartClass = 'ohs-chart';
+  cOhsChartPeriodClass = 'ohs-chart-period';
+  cOhsChartBarClass = 'ohs-chart-bar';
+  cOhsChartBar2Class = 'ohs-chart-bar2';
+  // The height of a bar with a share of 1, in pixels; the chart is a little higher
+  cOhsChartBarHeight = 140;
 
 type
   TOhsFresnelPanel = class;
@@ -56,6 +63,7 @@ type
     FPicked: Integer;
     procedure Fire(aEvent: Integer);
     procedure FillTable(const aText: string);
+    procedure FillChart(const aText: string);
     procedure ShowPicked;
     procedure RowClicked(aEvent: TAbstractEvent);
     procedure Clicked(aEvent: TAbstractEvent);
@@ -265,6 +273,62 @@ begin
   end;
 end;
 
+{ The chart again from aText: a period a line, its bars' shares apart by #9. The periods before are freed. }
+procedure TOhsFresnelControl.FillChart(const aText: string);
+var
+  lLines: TStringList;
+  lShares: TStringList;
+  lPeriod: TDiv;
+  lBar: TDiv;
+  lShare: Double;
+  r, c: Integer;
+  lFormat: TFormatSettings;
+begin
+  if FElement=nil then
+    Exit;
+  if FRows=nil then
+    FRows:=TList.Create;
+  for r:=FRows.Count-1 downto 0 do
+    OhsFreeElement(TComponent(FRows[r]));
+  FRows.Clear;
+  lFormat:=DefaultFormatSettings;
+  lFormat.DecimalSeparator:='.';
+  lLines:=TStringList.Create;
+  lShares:=TStringList.Create;
+  try
+    lLines.LineBreak:=#10;
+    lLines.Text:=StringReplace(aText,#13,'',[rfReplaceAll]);
+    lShares.Delimiter:=#9;
+    lShares.StrictDelimiter:=True;
+    for r:=0 to lLines.Count-1 do
+    begin
+      lShares.DelimitedText:=lLines[r];
+      lPeriod:=TDiv.Create(FElement.Owner);
+      lPeriod.AddCSSClass(cOhsChartPeriodClass);
+      for c:=0 to lShares.Count-1 do
+      begin
+        lShare:=StrToFloatDef(Trim(lShares[c]),0,lFormat);
+        if lShare<0 then
+          lShare:=0
+        else if lShare>1 then
+          lShare:=1;
+        lBar:=TDiv.Create(FElement.Owner);
+        if c=0 then
+          lBar.AddCSSClass(cOhsChartBarClass)
+        else
+          lBar.AddCSSClass(cOhsChartBar2Class);
+        lBar.Style:=Format('height:%dpx',[Round(lShare*cOhsChartBarHeight)]);
+        lBar.Parent:=lPeriod;
+      end;
+      lPeriod.Parent:=FElement;
+      FRows.Add(lPeriod);
+    end;
+  finally
+    lShares.Free;
+    lLines.Free;
+  end;
+end;
+
 procedure TOhsFresnelControl.ShowPicked;
 var
   r: Integer;
@@ -433,6 +497,11 @@ begin
     if FKind=OHS_CTRL_TABLE then
     begin
       FillTable(OhsStr(aItems));
+      Exit;
+    end;
+    if FKind=OHS_CTRL_CHART then
+    begin
+      FillChart(OhsStr(aItems));
       Exit;
     end;
     lLines:=TStringList.Create;
@@ -620,6 +689,7 @@ begin
         begin
           lElement:=TLabel.Create(Owner);
           TLabel(lElement).Caption:=lCaption;
+          lElement.AddCSSClass(cOhsLabelClass);
         end;
       OHS_CTRL_BUTTON:
         begin
@@ -679,6 +749,11 @@ begin
           lElement:=TDiv.Create(Owner);
           lElement.AddCSSClass(cOhsTableClass);
           lControl.FPicked:=-1;
+        end;
+      OHS_CTRL_CHART:
+        begin
+          lElement:=TDiv.Create(Owner);
+          lElement.AddCSSClass(cOhsChartClass);
         end;
     else
       lControl.Free;

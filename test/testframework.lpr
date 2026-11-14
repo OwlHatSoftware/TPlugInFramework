@@ -655,6 +655,91 @@ begin
     lRegistry.Free;
   end;
 end;
+type
+  { Preferences and a file dialog as a host keeps and shows them. }
+  THostPreferences = class
+  public
+    Values: TStringList;
+    Asked: string;
+    constructor Create;
+    destructor Destroy; override;
+    function GetPreference(const aPlugin, aKey: string): string;
+    function SetPreference(const aPlugin, aKey, aJson: string): string;
+    function FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+  end;
+
+constructor THostPreferences.Create;
+begin
+  inherited Create;
+  Values:=TStringList.Create;
+end;
+
+destructor THostPreferences.Destroy;
+begin
+  Values.Free;
+  inherited Destroy;
+end;
+
+function THostPreferences.GetPreference(const aPlugin, aKey: string): string;
+begin
+  Result:=Values.Values[aPlugin+'/'+aKey];
+end;
+
+function THostPreferences.SetPreference(const aPlugin, aKey, aJson: string): string;
+begin
+  if aJson='nonsense' then
+    Exit('not JSON');
+  Values.Values[aPlugin+'/'+aKey]:=aJson;
+  Result:='';
+end;
+
+function THostPreferences.FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+begin
+  Asked:=BoolToStr(aSave,'save','open')+'|'+aTitle+'|'+aFilter+'|'+aFileName;
+  if aTitle='Cancel' then
+    Result:=''
+  else
+    Result:='C:\out\'+aFileName;
+end;
+
+procedure TestPreferences;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lHost: THostPreferences;
+  lPlugin: TDataPlugin;
+  lPreferences: IOhsPreferences;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lHost:=THostPreferences.Create;
+  try
+    lPlugin:=TDataPlugin.Create('prefs.plugin','Preferences','1');
+    lManager.AddPlugin(lPlugin);
+    Check(not lPlugin.SetPreference('etc','true'),'no preferences without the host''s methods');
+    Check(lPlugin.Preference('etc')='','none kept');
+    Check(lPlugin.FileDialog(True,'Export','CSV (*.csv)|*.csv','a.csv')='','no file without a dialog');
+    lRegistry.OnGetPreference:=lHost.GetPreference;
+    lRegistry.OnSetPreference:=lHost.SetPreference;
+    lRegistry.OnFileDialog:=lHost.FileDialog;
+    Check(Supports(lPlugin.Host,IOhsPreferences,lPreferences),'the host has preferences');
+    lPreferences:=nil;
+    Check(lPlugin.SetPreference('etc','true'),'a preference kept');
+    Check(lHost.Values.Values['prefs.plugin/etc']='true','by the plugin''s id: '+lHost.Values.Text);
+    Check(lPlugin.Preference('etc')='true','and read back');
+    Check(not lPlugin.SetPreference('etc','nonsense'),'the host may refuse');
+    Check(not lPlugin.SetPreference('','1'),'a key is needed');
+    Check(lPlugin.FileDialog(True,'Export','CSV (*.csv)|*.csv','a.csv')='C:\out\a.csv','the file picked');
+    Check(lHost.Asked='save|Export|CSV (*.csv)|*.csv|a.csv','what the host was asked: '+lHost.Asked);
+    Check(lPlugin.FileDialog(False,'Cancel','','b.csv')='','cancelled');
+    lManager.UnloadAll;
+  finally
+    lManager.Free;
+    lRegistry.Free;
+    lHost.Free;
+  end;
+end;
+
 
 begin
   TestLocations;
@@ -663,6 +748,7 @@ begin
   TestData;
   TestStore;
   TestSeries;
+  TestPreferences;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));
   Writeln(Checks,' checks, ',Failures,' failed');

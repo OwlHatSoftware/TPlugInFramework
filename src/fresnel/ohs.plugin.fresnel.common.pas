@@ -39,6 +39,9 @@ const
     '.ohs-panel { display: flex; flex-direction: column; gap: 4px; padding: 6px; }'+LineEnding+
     '.ohs-panel-row { display: flex; flex-direction: row; align-items: center; gap: 4px; }'+LineEnding+
     '.ohs-panel-group { display: flex; flex-direction: column; gap: 4px; padding: 4px; }'+LineEnding+
+    '.ohs-panel-row > .ohs-panel-group { flex-grow: 1; flex-basis: 0; align-self: stretch; }'+LineEnding+
+    '.ohs-panel-group > .ohs-panel-row > .ohs-label { min-width: 90px; }'+LineEnding+
+    '.ohs-panel-group > .ohs-list { flex-grow: 1; }'+LineEnding+
     '.ohs-list { min-height: 100px; }'+LineEnding+
     '.ohs-edit { min-width: 120px; }'+LineEnding+
     '.ohs-combo { min-width: 120px; }'+LineEnding+
@@ -51,11 +54,21 @@ const
     '.ohs-table-cell { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; padding: 0 6px; white-space: nowrap; overflow: hidden; }'+LineEnding+
     '.ohs-table-right { text-align: right; }'+LineEnding+
     '.ohs-table-picked { background-color: #cce4f7; }'+LineEnding+
+    '.ohs-chart { display: flex; flex-direction: row; align-items: flex-end; gap: 1px; height: 150px; min-height: 150px; flex-shrink: 0; overflow: hidden; border-bottom: 1px solid #c8c8c8; }'+LineEnding+
+    '.ohs-chart-period { display: flex; flex-direction: row; align-items: flex-end; gap: 1px; height: 100%; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 2px; max-width: 24px; }'+LineEnding+
+    '.ohs-chart-bar { flex-grow: 3; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 14px; background-color: #2f6db5; }'+LineEnding+
+    '.ohs-chart-bar2 { flex-grow: 2; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 9px; background-color: #9fc0e6; }'+LineEnding+
     '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }'+LineEnding+
     '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
     '.ohs-tab > * { flex-shrink: 0; }';
 
 type
+  { Fresnel's file dialogs for plugins: assign FileDialog to TOhsUIRegistry.OnFileDialog. }
+  TOhsFresnelFileDialogs = class
+  public
+    function FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+  end;
+
   { Base for the Fresnel adapters: knows when components it relies on are freed. }
   TOhsFresnelAdapter = class(TOhsUIAdapter)
   private
@@ -149,6 +162,9 @@ procedure OhsEnterCall;
 procedure OhsLeaveCall;
 
 implementation
+
+uses
+  Fresnel.Dialogs;
 
 type
   TOhsWatcher = class(TComponent)
@@ -261,6 +277,28 @@ begin
   inherited Notification(aComponent,aOperation);
   if (aOperation=opRemove) and (FAdapter<>nil) then
     FAdapter.ComponentFreed(aComponent);
+end;
+
+{ TOhsFresnelFileDialogs }
+
+function TOhsFresnelFileDialogs.FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+var
+  lDialog: TCustomFileDialog;
+begin
+  Result:='';
+  if aSave then
+    lDialog:=TSaveDialog.Create(nil)
+  else
+    lDialog:=TOpenDialog.Create(nil);
+  try
+    lDialog.Title:=aTitle;
+    lDialog.Filter:=aFilter;
+    lDialog.FileName:=aFileName;
+    if lDialog.Execute then
+      Result:=lDialog.FileName;
+  finally
+    lDialog.Free;
+  end;
 end;
 
 { TOhsFresnelAdapter }

@@ -177,6 +177,9 @@ end.
   `OHS_CTRL_LIST` is a list to pick from; `OHS_CTRL_TABLE` a read-only table filled with `SetItems` (rows
   apart by #10, cells by #9, the titles first; a title starting with `>` aligns right), where a click picks a
   row (`GetItemIndex`, `GetText`, `OHS_EVT_CHANGE`).
+  `OHS_CTRL_CHART` draws bars by period, filled with `SetItems`: a line per period, its bars' heights as
+  shares from 0 to 1 apart by #9 (the first bar strong, the others lighter).
+  Labels in a row of a group share a width, and groups side by side in a row share the row.
   `Panel.SetEvents` gets clicks and changes of all of them.
 - `DoFinalize`: let go of every host interface you keep (panels, controls). The host removes what
   you added.
@@ -238,6 +241,12 @@ AddField('activities', 'my_twice', 'Twice', OHS_VALUE_NUMBER, 60, TwiceText, Twi
   `IOhsSeriesProvider` for the periods of its zoom (`OHS_PERIOD_*`) and the days it shows; the answer is
   text (`OhsSeriesLine`, `OhsParseSeries`). One shows at a time, in place of the chart's own
   `OnSeries`, which comes back when it is taken away.
+- `IOhsPreferences` keeps a plugin's preferences for the user, apart from any document (such as a choice
+  made last time): `Preference` and `SetPreference` in the helpers, JSON text by key. The host keeps them by
+  the plugin's id, answering through `OnGetPreference` and `OnSetPreference` of the registry.
+- `IOhsDialogs` asks the user for a file to save to or to open: `FileDialog` in the helpers, '' when
+  cancelled; the plugin reads or writes the file itself. The host answers through the registry's
+  `OnFileDialog`; `TOhsFresnelFileDialogs.FileDialog` (ohs.plugin.fresnel.common) shows Fresnel's dialogs.
 
 ## Demo
 

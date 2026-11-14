@@ -130,6 +130,10 @@ const
   // row the column titles; a title that starts with '>' aligns its column to the right.
   // A click picks a row: GetItemIndex (from 0, the titles not counted), GetText its cells.
   OHS_CTRL_TABLE       = 9;
+  // Bars by period: SetItems with a line per period, its bars' heights as shares from 0
+  // to 1 apart by #9 (a point for decimals). The first bar of a period is drawn strong,
+  // the others lighter. Shares above 1 are drawn as 1.
+  OHS_CTRL_CHART       = 10;
 
   // IOhsControlEvents.Event
   OHS_EVT_CLICK        = 1;
@@ -397,6 +401,27 @@ type
     procedure ShowSeries(aHandle: Integer; aShow: LongBool); stdcall;
     // Call after its amounts changed, such as on project.changed
     procedure SeriesChanged(aHandle: Integer); stdcall;
+  end;
+
+  { Preferences of a plugin: values it keeps for the user apart from any document,
+    such as a choice made the last time. The host keeps them for each plugin.
+    Supported by the IOhsHost of a host that keeps preferences. }
+  IOhsPreferences = interface
+    ['{7E3B9A51-2C64-4F08-9D1E-6A5C0B8F3D27}']
+    // The value of aKey as JSON text; '' when there is none
+    function GetPreference(aKey: POhsChar): POhsChar; stdcall;
+    // Sets aKey to the JSON text aJson, '' to remove it. False when the host refuses,
+    // such as for text that is not JSON.
+    function SetPreference(aKey, aJson: POhsChar): LongBool; stdcall;
+  end;
+
+  { The host's dialogs for a plugin. Supported by the IOhsHost of a host that has them. }
+  IOhsDialogs = interface
+    ['{3F6D0C82-9B17-4A5E-8E43-1D7A2B5C9F60}']
+    // Asks the user for a file to save to (aSave) or to open. aFilter as
+    // 'CSV (*.csv)|*.csv'; aFileName is the name proposed. The file name picked, or ''
+    // when the user cancelled. The plugin reads or writes the file itself.
+    function FileDialog(aSave: LongBool; aTitle, aFilter, aFileName: POhsChar): POhsChar; stdcall;
   end;
 
   { The plugin. Initialize is where it adds its commands and panels; Finalize

@@ -228,6 +228,13 @@ type
     function AddSeries(const aLocation, aTitle: string; aHandler: TOhsSeriesEvent): Integer;
     procedure ShowSeries(aHandle: Integer; aShow: Boolean);
     procedure SeriesChanged(aHandle: Integer);
+    // The plugin's preferences for the user (IOhsPreferences), as JSON text; '' and False
+    // on a host without them
+    function Preference(const aKey: string): string;
+    function SetPreference(const aKey, aJson: string): Boolean;
+    // Asks the user for a file to save to or to open (IOhsDialogs); '' when cancelled or the
+    // host has no dialogs
+    function FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -835,6 +842,36 @@ var
 begin
   if (FHost<>nil) and (aHandle<>0) and Supports(FHost,IOhsSeries,lSeries) then
     lSeries.SeriesChanged(aHandle);
+end;
+
+function TOhsPlugin.Preference(const aKey: string): string;
+var
+  lPreferences: IOhsPreferences;
+begin
+  Result:='';
+  lPreferences:=nil;
+  if (FHost<>nil) and Supports(FHost,IOhsPreferences,lPreferences) then
+    Result:=OhsStr(lPreferences.GetPreference(POhsChar(UTF8String(aKey))));
+end;
+
+function TOhsPlugin.SetPreference(const aKey, aJson: string): Boolean;
+var
+  lPreferences: IOhsPreferences;
+begin
+  lPreferences:=nil;
+  Result:=(FHost<>nil) and Supports(FHost,IOhsPreferences,lPreferences)
+    and lPreferences.SetPreference(POhsChar(UTF8String(aKey)),POhsChar(UTF8String(aJson)));
+end;
+
+function TOhsPlugin.FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+var
+  lDialogs: IOhsDialogs;
+begin
+  Result:='';
+  lDialogs:=nil;
+  if (FHost<>nil) and Supports(FHost,IOhsDialogs,lDialogs) then
+    Result:=OhsStr(lDialogs.FileDialog(aSave,POhsChar(UTF8String(aTitle)),POhsChar(UTF8String(aFilter)),
+      POhsChar(UTF8String(aFileName))));
 end;
 
 function TOhsPlugin.Store: IOhsStore;
