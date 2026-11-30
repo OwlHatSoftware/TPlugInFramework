@@ -40,7 +40,9 @@ the real controls:
 
 What crosses the boundary: interfaces with `stdcall` methods, UTF-8 `PAnsiChar` strings, `Integer`
 and `LongBool`. Each object is freed by the module that made it. No exception crosses: the helpers
-and the registry catch them.
+and the registry catch them. The helpers tell the host what they caught through `IOhsHost.Log`: a
+line that starts with `OHS_LOG_EXCEPTION` (`Exception: <class>: <message>`), then `Where: ...` and the
+plugin's call stack, each once (`OhsReportException`). A host sees them on `TOhsUIRegistry.OnLog`.
 
 A plugin built on `ohs.plugin.api` and `ohs.plugin.helpers` links only the FCL. The demo plugins are
 about 450 KB.

@@ -245,10 +245,59 @@ type
 function OhsLoadFileBytes(const aFileName: string): TOhsBytes;
 function OhsBytesOf(const aData: array of Byte): TOhsBytes;
 
+// Tells the host about the exception being handled, through IOhsHost.Log (OHS_LOG_EXCEPTION),
+// with aWhere and the plugin's call stack: call it in an except block. The helpers below do so
+// wherever they keep an exception from the host. The same exception at the same place is told
+// once, and no more than a hundred in all; nothing before the plugin is initialized. Never raises.
+procedure OhsReportException(const aWhere: string);
+
 implementation
 
 uses
   ohs.plugin.data;
+
+var
+  // The plugin of this module while the host has it (Initialize to Finalize): its Log reaches the host.
+  GOhsPlugin: TOhsPlugin = nil;
+  // What OhsReportException told already: where and what.
+  GReported: TStringList = nil;
+
+const
+  cMaxReported = 100;
+
+procedure OhsReportException(const aWhere: string);
+var
+  lObject: TObject;
+  lText: string;
+  lFrames: PCodePointer;
+  i: Integer;
+begin
+  try
+    if GOhsPlugin=nil then
+      Exit;
+    lObject:=ExceptObject;
+    if lObject is EAbort then
+      Exit;
+    if lObject is Exception then
+      lText:=lObject.ClassName+': '+Exception(lObject).Message
+    else if lObject<>nil then
+      lText:=lObject.ClassName
+    else
+      lText:='(no exception object)';
+    if GReported=nil then
+      GReported:=TStringList.Create;
+    if (GReported.IndexOf(aWhere+'|'+lText)>=0) or (GReported.Count>=cMaxReported) then
+      Exit;
+    GReported.Add(aWhere+'|'+lText);
+    lText:=OHS_LOG_EXCEPTION+lText+LineEnding+OHS_LOG_WHERE+aWhere+LineEnding+'  '+BackTraceStrFunc(ExceptAddr);
+    lFrames:=ExceptFrames;
+    for i:=0 to ExceptFrameCount-1 do
+      lText:=lText+LineEnding+'  '+BackTraceStrFunc(lFrames[i]);
+    GOhsPlugin.Log(lText);
+  except
+    // Telling about an exception must not make another one.
+  end;
+end;
 
 function OhsStr(aValue: POhsChar): string;
 begin
@@ -427,7 +476,8 @@ begin
     if Assigned(FOnExecute) then
       FOnExecute(Self,aContext);
   except
-    // never let an exception reach the host
+    // never let an exception reach the host; tell it instead
+    OhsReportException('command '+FId);
   end;
 end;
 
@@ -445,6 +495,7 @@ begin
     if Assigned(FHandler) then
       FHandler(OhsStr(aEvent),aContext);
   except
+    OhsReportException('event '+OhsStr(aEvent));
   end;
 end;
 
@@ -465,6 +516,7 @@ begin
       FText:='';
   except
     FText:='';
+    OhsReportException('cell '+OhsStr(aField));
   end;
   Result:=POhsChar(FText);
 end;
@@ -488,6 +540,7 @@ begin
       FText:='';
   except
     FText:='';
+    OhsReportException('series');
   end;
   Result:=POhsChar(FText);
 end;
@@ -506,6 +559,7 @@ begin
     if Assigned(FHandler) then
       FHandler(aControl,aEvent);
   except
+    OhsReportException('control event '+IntToStr(aEvent));
   end;
 end;
 
@@ -529,6 +583,7 @@ begin
       FValue:='';
   except
     FValue:='';
+    OhsReportException('field '+OhsStr(aField));
   end;
   Result:=POhsChar(FValue);
 end;
@@ -543,6 +598,7 @@ begin
   except
     aValue:=0;
     Result:=False;
+    OhsReportException('field number '+OhsStr(aField));
   end;
 end;
 
@@ -555,6 +611,7 @@ begin
       FValue:='';
   except
     FValue:='';
+    OhsReportException('field total '+OhsStr(aField));
   end;
   Result:=POhsChar(FValue);
 end;
@@ -655,6 +712,8 @@ end;
 
 destructor TOhsPlugin.Destroy;
 begin
+  if GOhsPlugin=Self then
+    GOhsPlugin:=nil;
   FCommandObjects.Free;
   FCommands.Free;
   FInfo.Free;
@@ -932,12 +991,14 @@ end;
 function TOhsPlugin.Initialize(const aHost: IOhsHost): LongBool; stdcall;
 begin
   FHost:=aHost;
+  GOhsPlugin:=Self;
   try
     DoInitialize;
     Result:=True;
   except
     on E: Exception do
     begin
+      OhsReportException('initialize');
       Log('Initialize failed: '+E.Message);
       SetInfo(OHS_INFO_ERROR,E.Message);
       Result:=False;
@@ -952,6 +1013,7 @@ begin
   try
     DoFinalize;
   except
+    OhsReportException('finalize');
   end;
   if FHost<>nil then
     for i:=0 to High(FSubscriptions) do
@@ -968,5 +1030,11 @@ begin
   FCommands.Clear;
   FHost:=nil;
 end;
+
+
+initialization
+
+finalization
+  FreeAndNil(GReported);
 
 end.

@@ -152,6 +152,13 @@ const
   OHS_MSG_WARNING      = 1;
   OHS_MSG_ERROR        = 2;
 
+  // IOhsHost.Log: a line that starts with OHS_LOG_EXCEPTION reports an exception the plugin
+  // caught itself (the helpers do so, OhsReportException): 'Exception: <class>: <message>',
+  // then 'Where: <what the host called>' and the plugin's call stack, one frame a line. A
+  // host may make an error report of it; any other line is an ordinary note.
+  OHS_LOG_EXCEPTION    = 'Exception: ';
+  OHS_LOG_WHERE        = 'Where: ';
+
   // Events a host publishes through IOhsHost.Subscribe. Hosts may add their own.
   OHS_EVENT_SELECTION  = 'selection';  // context: source, and what was selected
   OHS_EVENT_CLOSING    = 'closing';    // the host is about to close

@@ -814,10 +814,115 @@ begin
   end;
 end;
 
+type
+  { A plugin whose command and cells fail. }
+  TFailingPlugin = class(TOhsPlugin)
+  public
+    procedure Run(Sender: TOhsCommand; const aContext: IOhsContext);
+    function Cell(const aRow: IOhsContext; const aField: string): string;
+  protected
+    procedure DoInitialize; override;
+  end;
+
+  TLogCatcher = class
+  public
+    Lines: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+    procedure Log(const aText: string);
+  end;
+
+procedure TFailingPlugin.Run(Sender: TOhsCommand; const aContext: IOhsContext);
+begin
+  raise EConvertError.Create('bad number');
+end;
+
+function TFailingPlugin.Cell(const aRow: IOhsContext; const aField: string): string;
+begin
+  raise EZeroDivide.Create('cell fails');
+end;
+
+procedure TFailingPlugin.DoInitialize;
+begin
+  AddCommand('toolbar:main',TOhsCommand.Create('f.run','Fail',Run));
+  AddColumn('grid:main','Failing','f.cell',60,Cell);
+  Log('a note');
+end;
+
+constructor TLogCatcher.Create;
+begin
+  inherited Create;
+  Lines:=TStringList.Create;
+end;
+
+destructor TLogCatcher.Destroy;
+begin
+  Lines.Free;
+  inherited Destroy;
+end;
+
+procedure TLogCatcher.Log(const aText: string);
+begin
+  Lines.Add(aText);
+end;
+
+// What a plugin's helpers catch reaches the host's log as OHS_LOG_EXCEPTION, with where and the call
+// stack, each once.
+procedure TestExceptionReports;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lToolbar: TFakeAdapter;
+  lCatcher: TLogCatcher;
+  lLoaded: TOhsLoadedPlugin;
+  lRow: IOhsContext;
+  i, j: Integer;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lToolbar:=TFakeAdapter.Create('toolbar');
+  lCatcher:=TLogCatcher.Create;
+  try
+    lRegistry.OnLog:=lCatcher.Log;
+    lRegistry.RegisterAdapter(lToolbar);
+    lLoaded:=lManager.AddPlugin(TFailingPlugin.Create('test.failing','Failing','1'));
+    Check(lLoaded<>nil,'failing plugin added');
+    Check((lCatcher.Lines.Count=1) and (lCatcher.Lines[0]='[Failing] a note'),'a note is a line of its own');
+    for j:=1 to 2 do
+      for i:=0 to lRegistry.Count-1 do
+        if (lRegistry.Items[i].Kind=ockCommand) and (lRegistry.Items[i].ReadCommand.Id='f.run') then
+          lToolbar.Execute(lRegistry.Items[i]);
+    Check(lCatcher.Lines.Count=2,'the same exception at the same place told once: '+IntToStr(lCatcher.Lines.Count));
+    if lCatcher.Lines.Count>=2 then
+    begin
+      Check(Pos('[Failing] '+OHS_LOG_EXCEPTION+'EConvertError: bad number',lCatcher.Lines[1])=1,
+        'class and message: '+lCatcher.Lines[1]);
+      Check(Pos(OHS_LOG_WHERE+'command f.run',lCatcher.Lines[1])>0,'where');
+      // Frames are names and lines with line info (-gl), otherwise addresses.
+      Check(Pos(OHS_LOG_WHERE+'command f.run'+LineEnding+'  ',lCatcher.Lines[1])>0,'the plugin''s call stack');
+    end;
+    lRow:=TOhsContext.Create;
+    for i:=0 to lRegistry.Count-1 do
+      if lRegistry.Items[i].Kind=ockColumn then
+      begin
+        Check(lRegistry.Items[i].CellText(lRow)='','a failing cell is empty');
+        lRegistry.Items[i].CellText(lRow);
+      end;
+    Check((lCatcher.Lines.Count=3) and (Pos(OHS_LOG_WHERE+'cell f.cell',lCatcher.Lines[2])>0),
+      'a failing cell told once');
+    lManager.UnloadAll;
+  finally
+    lManager.Free;
+    lRegistry.Free;
+    lToolbar.Free;
+    lCatcher.Free;
+  end;
+end;
 
 begin
   TestLocations;
   TestRegistry;
+  TestExceptionReports;
   TestMultiGrid;
   TestData;
   TestStore;
