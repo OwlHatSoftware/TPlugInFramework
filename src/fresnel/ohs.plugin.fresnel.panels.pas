@@ -707,6 +707,10 @@ begin
       OHS_CTRL_MEMO:
         begin
           lElement:=TMemo.Create(Owner);
+          { Without word wrap: a plugin's memo holds lines (a report, a list to fill in) in a fixed-width font,
+            and a long line scrolls. Fresnel's wrap loops on a word wider than the memo (a file's path) and
+            breaks long lines wrongly (XERTools planner 1.7.2, MS Project export's report). }
+          TMemo(lElement).WordWrap:=False;
           TMemo(lElement).Text:=lCaption;
           lElement.AddCSSClass(cOhsMemoClass);
           TMemo(lElement).OnChange:=lControl.Changed;
