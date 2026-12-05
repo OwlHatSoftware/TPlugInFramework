@@ -48,16 +48,19 @@ const
     '.ohs-panel-row .ohs-edit { flex-grow: 1; }'+LineEnding+
     '.ohs-memo { min-height: 80px; font-family: Consolas, "DejaVu Sans Mono", monospace; }'+LineEnding+
     '.ohs-window .ohs-memo { flex-grow: 1; }'+LineEnding+
+    // A list in a window takes the room that is left, as a memo or a table does.
+    '.ohs-window .ohs-list { flex-grow: 1; }'+LineEnding+
     '.ohs-table { display: flex; flex-direction: column; overflow: auto; min-height: 80px; flex-grow: 1; border: 1px solid #c8c8c8; }'+LineEnding+
     '.ohs-table-row { display: flex; flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; }'+LineEnding+
     '.ohs-table-head { font-weight: bold; }'+LineEnding+
     '.ohs-table-cell { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; padding: 0 6px; white-space: nowrap; overflow: hidden; }'+LineEnding+
     '.ohs-table-right { text-align: right; }'+LineEnding+
     '.ohs-table-picked { background-color: #cce4f7; }'+LineEnding+
-    '.ohs-chart { display: flex; flex-direction: row; align-items: flex-end; gap: 1px; height: 150px; min-height: 150px; flex-shrink: 0; overflow: hidden; border-bottom: 1px solid #c8c8c8; }'+LineEnding+
-    '.ohs-chart-period { display: flex; flex-direction: row; align-items: flex-end; gap: 1px; height: 100%; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 2px; max-width: 24px; }'+LineEnding+
-    '.ohs-chart-bar { flex-grow: 3; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 14px; background-color: #2f6db5; }'+LineEnding+
-    '.ohs-chart-bar2 { flex-grow: 2; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 9px; background-color: #9fc0e6; }'+LineEnding+
+    // The periods share the width: a few get room, many get narrow, and none is wider than 64px.
+    '.ohs-chart { display: flex; flex-direction: row; align-items: flex-end; justify-content: space-around; gap: 2px; height: 150px; min-height: 150px; flex-shrink: 0; overflow: hidden; padding: 0 4px; border-bottom: 1px solid #c8c8c8; }'+LineEnding+
+    '.ohs-chart-period { display: flex; flex-direction: row; align-items: flex-end; gap: 1px; height: 100%; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 2px; max-width: 64px; }'+LineEnding+
+    '.ohs-chart-bar { flex-grow: 3; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 36px; background-color: #2f6db5; }'+LineEnding+
+    '.ohs-chart-bar2 { flex-grow: 2; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 24px; background-color: #9fc0e6; }'+LineEnding+
     '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }'+LineEnding+
     '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
     '.ohs-panel-row > .ohs-panel-group:only-child { flex-grow: 0; flex-basis: auto; align-self: flex-start; }'+LineEnding+
@@ -158,14 +161,16 @@ procedure OhsSetClass(aElement: TFresnelElement; const aClass: string; aOn: Bool
   element may be the one that started it. }
 procedure OhsFreeElement(aElement: TComponent);
 { Around a call into a plugin from a control's event: elements freed meanwhile
-  are freed after it. }
+  are freed after it, once the event has been handled (the next safe point of
+  the application), since the element may be the control whose event is still
+  being dispatched. }
 procedure OhsEnterCall;
 procedure OhsLeaveCall;
 
 implementation
 
 uses
-  Fresnel.Dialogs;
+  Fresnel.Dialogs, Fresnel.Forms;
 
 type
   TOhsWatcher = class(TComponent)
@@ -175,9 +180,23 @@ type
     procedure Notification(aComponent: TComponent; aOperation: TOperation); override;
   end;
 
+  { Frees the elements held back during a call, at the application's next safe
+    point; and lets go of one that something else frees first (a plugin window's
+    form frees its content itself). }
+  TOhsPendingFreer = class(TComponent)
+  private
+    FQueued: Boolean;
+  protected
+    procedure Notification(aComponent: TComponent; aOperation: TOperation); override;
+  public
+    procedure Queue;
+    procedure Run(aData: Pointer);
+  end;
+
 var
   GExecuting: Integer = 0;
   GPendingFree: TList = nil;
+  GFreer: TOhsPendingFreer = nil;
 
 procedure OhsFreeElement(aElement: TComponent);
 begin
@@ -189,8 +208,13 @@ begin
       OhsSetHidden(TFresnelElement(aElement),True);
     if GPendingFree=nil then
       GPendingFree:=TList.Create;
+    if GFreer=nil then
+      GFreer:=TOhsPendingFreer.Create(nil);
     if GPendingFree.IndexOf(aElement)<0 then
+    begin
       GPendingFree.Add(aElement);
+      aElement.FreeNotification(GFreer);
+    end;
   end
   else
     aElement.Free;
@@ -198,16 +222,50 @@ end;
 
 procedure FreePending;
 var
-  lItem: TObject;
+  lItem: TComponent;
 begin
   if GPendingFree=nil then
     Exit;
   while GPendingFree.Count>0 do
   begin
-    lItem:=TObject(GPendingFree[GPendingFree.Count-1]);
+    lItem:=TComponent(GPendingFree[GPendingFree.Count-1]);
     GPendingFree.Delete(GPendingFree.Count-1);
+    if GFreer<>nil then
+      lItem.RemoveFreeNotification(GFreer);
     lItem.Free;
   end;
+end;
+
+{ TOhsPendingFreer }
+
+procedure TOhsPendingFreer.Notification(aComponent: TComponent; aOperation: TOperation);
+begin
+  inherited Notification(aComponent,aOperation);
+  // Freed by its owner meanwhile: not again.
+  if (aOperation=opRemove) and (GPendingFree<>nil) then
+    GPendingFree.Remove(aComponent);
+end;
+
+// Without an application (a run without its loop) at once, as before.
+procedure TOhsPendingFreer.Queue;
+begin
+  if FQueued then
+    Exit;
+  if Application=nil then
+  begin
+    FreePending;
+    Exit;
+  end;
+  FQueued:=True;
+  Application.QueueAsyncCall(Run,nil);
+end;
+
+procedure TOhsPendingFreer.Run(aData: Pointer);
+begin
+  FQueued:=False;
+  // Another call under way: its end queues it again.
+  if GExecuting=0 then
+    FreePending;
 end;
 
 function OhsGlyphImage(const aInfo: TOhsCommandInfo): TImageData;
@@ -384,11 +442,14 @@ begin
   Inc(GExecuting);
 end;
 
+{ Not FreePending now: the call runs inside a control's event, and that control
+  may be one of the elements (a window's Close button that closes the window),
+  whose event is still being dispatched when the call returns. }
 procedure OhsLeaveCall;
 begin
   Dec(GExecuting);
-  if GExecuting=0 then
-    FreePending;
+  if (GExecuting=0) and (GPendingFree<>nil) and (GPendingFree.Count>0) and (GFreer<>nil) then
+    GFreer.Queue;
 end;
 
 { TOhsToolBarAdapter }
@@ -611,5 +672,8 @@ end;
 
 finalization
   FreePending;
+  if (GFreer<>nil) and (Application<>nil) then
+    Application.RemoveAsyncCalls(GFreer);
+  FreeAndNil(GFreer);
   FreeAndNil(GPendingFree);
 end.
