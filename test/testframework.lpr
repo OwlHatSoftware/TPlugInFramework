@@ -16,7 +16,7 @@ uses
   Classes, SysUtils,
   ohsmultigrid.data, ohsmultigrid.grid,
   ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data, ohs.plugin.registry, ohs.plugin.manager,
-  ohs.plugin.fresnel.multigrid;
+  ohs.plugin.drawing, ohs.plugin.fresnel.multigrid;
 
 var
   Failures: Integer = 0;
@@ -929,6 +929,135 @@ begin
 end;
 
 type
+  { A plugin with two pages to print, and the host that takes them. }
+  TPrintPlugin = class(TOhsPlugin)
+  public
+    Asked: Double;
+    function Count(aWidthMm, aHeightMm: Double): Integer;
+    function Page(aIndex: Integer; aWidthMm, aHeightMm: Double): string;
+  protected
+    procedure DoInitialize; override;
+  end;
+
+  THostPrint = class
+  public
+    Title, Pages, PdfFile: string;
+    procedure Preview(const aTitle: string; const aSource: IOhsPrintSource);
+    function Pdf(const aTitle: string; const aSource: IOhsPrintSource; const aFileName: string): string;
+  end;
+
+procedure TPrintPlugin.DoInitialize;
+begin
+end;
+
+function TPrintPlugin.Count(aWidthMm, aHeightMm: Double): Integer;
+begin
+  Asked:=aWidthMm;
+  Result:=2;
+end;
+
+function TPrintPlugin.Page(aIndex: Integer; aWidthMm, aHeightMm: Double): string;
+var
+  b: TOhsDrawingBuilder;
+begin
+  b:=TOhsDrawingBuilder.Create(aWidthMm,aHeightMm);
+  try
+    b.Text('',0,0,10,OHS_ROLE_TEXT,'Page '+IntToStr(aIndex+1));
+    Result:=b.AsText;
+  finally
+    b.Free;
+  end;
+end;
+
+procedure THostPrint.Preview(const aTitle: string; const aSource: IOhsPrintSource);
+var
+  i: Integer;
+begin
+  Title:=aTitle;
+  Pages:='';
+  for i:=0 to aSource.PageCount(277,190)-1 do
+    Pages:=Pages+OhsParseDrawing(OhsStr(aSource.Page(i,277,190))).Items[0].Text+';';
+end;
+
+function THostPrint.Pdf(const aTitle: string; const aSource: IOhsPrintSource; const aFileName: string): string;
+begin
+  PdfFile:=aFileName;
+  if aFileName='' then
+    Result:='no file'
+  else
+    Result:='';
+end;
+
+{ Display lists: written, read back, and the primitive under a point. }
+procedure TestDrawing;
+var
+  b: TOhsDrawingBuilder;
+  d: TOhsDrawing;
+begin
+  b:=TOhsDrawingBuilder.Create(100,50.5);
+  try
+    b.Rect('bar1',10,10,20,30,OHS_ROLE_BAR,OHS_ROLE_LINE);
+    b.Line('',0,45,100,45,OHS_ROLE_AXIS,0.3);
+    b.Poly('curve',[0,40, 50,20, 100,0],'#FF8000');
+    b.Text('label',50,2,9,OHS_ROLE_TEXT,'P80'#9'tab'#10'line',odaCenter,True);
+    d:=OhsParseDrawing(b.AsText);
+  finally
+    b.Free;
+  end;
+  Check((d.Width=100) and (d.Height=50.5),'the size');
+  Check(Length(d.Items)=4,'four primitives: '+IntToStr(Length(d.Items)));
+  Check((d.Items[0].Kind=odkRect) and (d.Items[0].W=20) and (d.Items[0].Fill=OHS_ROLE_BAR)
+    and (d.Items[0].Color=OHS_ROLE_LINE),'a rect');
+  Check((d.Items[1].Kind=odkLine) and (d.Items[1].X2=100) and (Abs(d.Items[1].Width-0.3)<1e-9),'a line');
+  Check((d.Items[2].Kind=odkPoly) and (Length(d.Items[2].Points)=6) and (d.Items[2].Color='#FF8000'),'a polyline');
+  Check((d.Items[3].Kind=odkText) and (d.Items[3].Align=odaCenter) and d.Items[3].Bold
+    and (d.Items[3].Text='P80 tab line'),'a text, its tabs and line ends made spaces: '+d.Items[3].Text);
+  Check(OhsDrawingHit(d,20,20)='bar1','in the bar');
+  Check(OhsDrawingHit(d,50,20.5)='curve','on the curve');
+  Check(OhsDrawingHit(d,90,45)='','a line without an id is not hit');
+  Check(OhsDrawingHit(d,50,3)='label','on the text');
+  Check(OhsDrawingHit(d,95,30)='','nothing');
+  d:=OhsParseDrawing('size'#9'10'#9'10'#10'rect'#9'a'#9'x'#9'1'#9'1'#9'1'#10'bogus'#10'line'#9'b'#9'1'#9'1'#9'2'#9'2'#9'line');
+  Check((Length(d.Items)=1) and (d.Items[0].Id='b'),'lines it cannot read are left out');
+  Check(OhsDrawNumber(1/3)='0.333','a point and three decimals: '+OhsDrawNumber(1/3));
+end;
+
+{ IOhsPrint: the host gets the plugin's pages, and says why it cannot. }
+procedure TestPrint;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lHost: THostPrint;
+  lPlugin: TPrintPlugin;
+  lSource: IOhsPrintSource;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lHost:=THostPrint.Create;
+  try
+    lPlugin:=TPrintPlugin.Create('print.plugin','Print','1');
+    lManager.AddPlugin(lPlugin);
+    lSource:=TOhsPrintPages.Create(lPlugin.Count,lPlugin.Page);
+    Check(lPlugin.CanPrint,'the site has IOhsPrint');
+    Check(lPlugin.ExportPdf('Report',lSource,'x.pdf')='the host cannot print','without the host''s methods');
+    Check(lPlugin.PrintPreview('Report',lSource) and (lHost.Title=''),'a preview that does nothing');
+    lRegistry.OnPrintPreview:=lHost.Preview;
+    lRegistry.OnPrintPdf:=lHost.Pdf;
+    Check(lPlugin.PrintPreview('Report',lSource),'a preview');
+    Check((lHost.Title='Report') and (lHost.Pages='Page 1;Page 2;'),'the pages: '+lHost.Pages);
+    Check(lPlugin.Asked=277,'for the body''s width');
+    Check(lPlugin.ExportPdf('Report',lSource,'out.pdf')='','written');
+    Check(lHost.PdfFile='out.pdf','to the file');
+    Check(lPlugin.ExportPdf('Report',lSource,'')='no file','what the host says');
+    lSource:=nil;
+  finally
+    lManager.Free;
+    lRegistry.Free;
+    lHost.Free;
+  end;
+end;
+
+type
   { A plugin whose command and cells fail. }
   TFailingPlugin = class(TOhsPlugin)
   public
@@ -1043,6 +1172,8 @@ begin
   TestSeries;
   TestPreferences;
   TestTimersAndLevel;
+  TestDrawing;
+  TestPrint;
   TestRefusal;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));

@@ -21,7 +21,8 @@ uses
   Classes, SysUtils,
   Fresnel.Classes, Fresnel.DOM, Fresnel.Controls, Fresnel.Edit, Fresnel.Memo, Fresnel.Toggles,
   Fresnel.ComboBox, Fresnel.ListBox, Fresnel.ProgressBar, Fresnel.Events, FCL.Events,
-  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common;
+  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common,
+  ohs.plugin.fresnel.drawing;
 
 const
   cOhsPanelClass = 'ohs-panel';
@@ -39,6 +40,7 @@ const
   cOhsComboClass = 'ohs-combo';
   cOhsLabelClass = 'ohs-label';
   cOhsChartClass = 'ohs-chart';
+  cOhsDrawingClass = 'ohs-drawing';
   cOhsProgressClass = 'ohs-progress';
   cOhsProgressBarClass = 'ohs-progress-bar';
   cOhsChartPeriodClass = 'ohs-chart-period';
@@ -74,6 +76,7 @@ type
     procedure RowClicked(aEvent: TAbstractEvent);
     procedure Clicked(aEvent: TAbstractEvent);
     procedure Changed(Sender: TObject);
+    procedure DrawingClicked(Sender: TObject; const aId: string);
   public
     function GetId: POhsChar; stdcall;
     function GetKind: Integer; stdcall;
@@ -189,6 +192,11 @@ end;
 procedure TOhsFresnelControl.Changed(Sender: TObject);
 begin
   Fire(OHS_EVT_CHANGE);
+end;
+
+procedure TOhsFresnelControl.DrawingClicked(Sender: TObject; const aId: string);
+begin
+  Fire(OHS_EVT_CLICK);
 end;
 
 destructor TOhsFresnelControl.Destroy;
@@ -383,6 +391,8 @@ begin
   try
     if FProgressBar<>nil then
       FText:=FormatFloat('0.####',FProgressBar.Position,PointFormat)
+    else if FElement is TOhsDrawingView then
+      FText:=TOhsDrawingView(FElement).LastId
     else if FElement is TLabel then
       FText:=TLabel(FElement).Caption
     else if FElement is TTextButton then
@@ -539,6 +549,11 @@ begin
     if FKind=OHS_CTRL_CHART then
     begin
       FillChart(OhsStr(aItems));
+      Exit;
+    end;
+    if FElement is TOhsDrawingView then
+    begin
+      TOhsDrawingView(FElement).SetDisplayList(OhsStr(aItems));
       Exit;
     end;
     lLines:=TStringList.Create;
@@ -795,6 +810,12 @@ begin
         begin
           lElement:=TDiv.Create(Owner);
           lElement.AddCSSClass(cOhsChartClass);
+        end;
+      OHS_CTRL_DRAWING:
+        begin
+          lElement:=TOhsDrawingView.Create(Owner);
+          lElement.AddCSSClass(cOhsDrawingClass);
+          TOhsDrawingView(lElement).OnClickItem:=lControl.DrawingClicked;
         end;
       OHS_CTRL_PROGRESS:
         begin

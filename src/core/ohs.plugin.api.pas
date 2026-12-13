@@ -52,6 +52,7 @@
     if Supports(aHost, IOhsDataWrite, lWrite) then ...
     if Supports(aHost, IOhsSeries, lSeries) then ...
     if Supports(aHost, IOhsTimers, lTimers) then ...
+    if Supports(aHost, IOhsPrint, lPrint) then ...
 
   IOhsDataAccess opens record sets by name ('activities', 'resources', ...): tables
   of text and numbers, a copy of the moment they were opened. Which record sets there
@@ -73,7 +74,27 @@
   Supports, or checks the level in its Initialize:
 
     1  this unit as first released
-    2  IOhsTimers, OHS_CTRL_PROGRESS, the keys host.batch and option.<key> }
+    2  IOhsTimers, OHS_CTRL_PROGRESS, the keys host.batch and option.<key>
+    3  OHS_CTRL_DRAWING, IOhsPrint and IOhsPrintSource
+
+  Drawings
+
+  OHS_CTRL_DRAWING shows a display list: a text of one primitive a line, its fields apart
+  by #9, numbers with a point for decimals, lengths in millimetres from the top left. The
+  first line gives the size the drawing was made for; the host scales it to fit. Colours
+  are roles the host gives from its theme (OHS_ROLE_*), or #RRGGBB. ohs.plugin.drawing
+  builds and reads such lists (TOhsDrawingBuilder, OhsParseDrawing).
+
+    size  <width> <height>
+    rect  <id> <x> <y> <width> <height> <fill> <stroke>        (fill or stroke '' for none)
+    line  <id> <x1> <y1> <x2> <y2> <colour> <width>
+    poly  <id> <colour> <width> <x1> <y1> <x2> <y2> ...         (the points apart by spaces)
+    text  <id> <x> <y> <size in points> <colour> <l|c|r> <0|1 bold> <text>
+                                                              (x the left, centre or right; y the top)
+
+  A click on the drawing gives OHS_EVT_CLICK; GetText then gives the id of the primitive
+  under the mouse, the last drawn first ('' for none). IOhsPrint prints pages of display
+  lists through the host's own print preview and PDF, in its title block. }
 unit ohs.plugin.api;
 
 {$IFDEF FPC}
@@ -88,7 +109,7 @@ const
   OHS_PLUGIN_API_VERSION = 1;
 
   // Goes up with each set of additions that does not break a plugin (see Feature level).
-  OHS_API_LEVEL = 2;
+  OHS_API_LEVEL = 3;
 
   // The name a plugin library exports its entry point under.
   OHS_PLUGIN_ENTRY = 'OhsPluginEntry';
@@ -166,6 +187,20 @@ const
   // such as '0.42', and after a #9 the text over the bar ('0.42'#9'420 of 1000'); the
   // caption of AddControl is that text at first. GetText gives the share back.
   OHS_CTRL_PROGRESS    = 11;
+  // A drawing (level 3): SetItems with a display list (see Drawings above). A click gives
+  // OHS_EVT_CLICK, and GetText the id of the primitive under the mouse.
+  OHS_CTRL_DRAWING     = 12;
+
+  // Colours of a drawing by role, which the host gives from its theme (level 3)
+  OHS_ROLE_TEXT        = 'text';
+  OHS_ROLE_GRID        = 'grid';
+  OHS_ROLE_AXIS        = 'axis';
+  OHS_ROLE_BAR         = 'bar';
+  OHS_ROLE_BAR_LIGHT   = 'barLight';
+  OHS_ROLE_LINE        = 'line';
+  OHS_ROLE_CRITICAL    = 'critical';
+  OHS_ROLE_MARKER      = 'marker';
+  OHS_ROLE_BACK        = 'back';
 
   // IOhsControlEvents.Event
   OHS_EVT_CLICK        = 1;
@@ -456,6 +491,27 @@ type
     // A handle, never 0; 0 when the host cannot start one
     function StartTimer(aIntervalMs: Integer; const aSink: IOhsTimerSink): Integer; stdcall;
     procedure StopTimer(aHandle: Integer); stdcall;
+  end;
+
+  { Pages to print, made by a plugin (level 3): a display list of each page's body. The host
+    asks again for another paper, so the pages may differ by size. }
+  IOhsPrintSource = interface
+    ['{2D7B4E19-8C35-4A60-B1F2-93E6C0A5D847}']
+    // The number of pages for a body aWidthMm by aHeightMm
+    function PageCount(aWidthMm, aHeightMm: Double): Integer; stdcall;
+    // Page aIndex (from 0) of those: a display list, with a size line of the body's size
+    function Page(aIndex: Integer; aWidthMm, aHeightMm: Double): POhsChar; stdcall;
+  end;
+
+  { Printing through the host (level 3): its print preview, with its paper, page setup and
+    title block, and its PDF. Supported by the IOhsHost of a host that prints. }
+  IOhsPrint = interface
+    ['{F4A1C6D3-0B72-4E95-8A3D-6C27B9E140F5}']
+    // Opens the print preview of aSource's pages, under aTitle
+    procedure Preview(aTitle: POhsChar; const aSource: IOhsPrintSource); stdcall;
+    // Writes aSource's pages as PDF to aFileName on the host's paper: '' when written,
+    // otherwise why not
+    function ExportPdf(aTitle: POhsChar; const aSource: IOhsPrintSource; aFileName: POhsChar): POhsChar; stdcall;
   end;
 
   { Preferences of a plugin: values it keeps for the user apart from any document,

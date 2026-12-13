@@ -189,6 +189,22 @@ type
     procedure Tick(aHandle: Integer); stdcall;
   end;
 
+  // The number of pages for a body aWidthMm by aHeightMm, and page aIndex of them (IOhsPrintSource)
+  TOhsPageCountEvent = function(aWidthMm, aHeightMm: Double): Integer of object;
+  TOhsPageEvent = function(aIndex: Integer; aWidthMm, aHeightMm: Double): string of object;
+
+  { Pages to print as two methods (IOhsPrintSource). }
+  TOhsPrintPages = class(TInterfacedObject, IOhsPrintSource)
+  private
+    FOnCount: TOhsPageCountEvent;
+    FOnPage: TOhsPageEvent;
+    FValue: UTF8String;
+  public
+    constructor Create(aOnCount: TOhsPageCountEvent; aOnPage: TOhsPageEvent);
+    function PageCount(aWidthMm, aHeightMm: Double): Integer; stdcall;
+    function Page(aIndex: Integer; aWidthMm, aHeightMm: Double): POhsChar; stdcall;
+  end;
+
   TOhsPlugin = class(TInterfacedObject, IOhsPlugin)
   private
     FTimers: array of Integer;
@@ -259,6 +275,12 @@ type
     // interface; 0 when the host has none. It stops when the plugin is finalized.
     function StartTimer(aIntervalMs: Integer; aHandler: TOhsTimerEvent): Integer;
     procedure StopTimer(aHandle: Integer);
+    // True when the host prints for plugins (IOhsPrint)
+    function CanPrint: Boolean;
+    // The host's print preview of aSource's pages; False when the host does not print
+    function PrintPreview(const aTitle: string; const aSource: IOhsPrintSource): Boolean;
+    // aSource's pages as PDF on the host's paper: '' when written, otherwise why not
+    function ExportPdf(const aTitle: string; const aSource: IOhsPrintSource; const aFileName: string): string;
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -1017,6 +1039,66 @@ begin
   lTimers:=nil;
   if (aHandle<>0) and (FHost<>nil) and Supports(FHost,IOhsTimers,lTimers) then
     lTimers.StopTimer(aHandle);
+end;
+
+function TOhsPlugin.CanPrint: Boolean;
+var
+  lPrint: IOhsPrint;
+begin
+  lPrint:=nil;
+  Result:=(FHost<>nil) and Supports(FHost,IOhsPrint,lPrint);
+end;
+
+function TOhsPlugin.PrintPreview(const aTitle: string; const aSource: IOhsPrintSource): Boolean;
+var
+  lPrint: IOhsPrint;
+begin
+  lPrint:=nil;
+  Result:=(FHost<>nil) and Supports(FHost,IOhsPrint,lPrint);
+  if Result then
+    lPrint.Preview(POhsChar(UTF8String(aTitle)),aSource);
+end;
+
+function TOhsPlugin.ExportPdf(const aTitle: string; const aSource: IOhsPrintSource; const aFileName: string): string;
+var
+  lPrint: IOhsPrint;
+begin
+  lPrint:=nil;
+  if (FHost=nil) or not Supports(FHost,IOhsPrint,lPrint) then
+    Exit('the host cannot print');
+  Result:=OhsStr(lPrint.ExportPdf(POhsChar(UTF8String(aTitle)),aSource,POhsChar(UTF8String(aFileName))));
+end;
+
+{ TOhsPrintPages }
+
+constructor TOhsPrintPages.Create(aOnCount: TOhsPageCountEvent; aOnPage: TOhsPageEvent);
+begin
+  inherited Create;
+  FOnCount:=aOnCount;
+  FOnPage:=aOnPage;
+end;
+
+function TOhsPrintPages.PageCount(aWidthMm, aHeightMm: Double): Integer; stdcall;
+begin
+  Result:=0;
+  try
+    if Assigned(FOnCount) then
+      Result:=FOnCount(aWidthMm,aHeightMm);
+  except
+    Result:=0;
+  end;
+end;
+
+function TOhsPrintPages.Page(aIndex: Integer; aWidthMm, aHeightMm: Double): POhsChar; stdcall;
+begin
+  FValue:='';
+  try
+    if Assigned(FOnPage) then
+      FValue:=UTF8String(FOnPage(aIndex,aWidthMm,aHeightMm));
+  except
+    FValue:='';
+  end;
+  Result:=POhsChar(FValue);
 end;
 
 function TOhsPlugin.FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;

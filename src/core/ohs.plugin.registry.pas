@@ -142,6 +142,11 @@ type
   // TOhsUIRegistry.TimerTick(aHandle) at each tick, on the thread of its user interface
   TOhsTimerStartEvent = procedure(aHandle, aIntervalMs: Integer) of object;
   TOhsTimerStopEvent = procedure(aHandle: Integer) of object;
+  // The host shows a plugin's pages in its print preview (IOhsPrint)
+  TOhsPrintPreviewEvent = procedure(const aTitle: string; const aSource: IOhsPrintSource) of object;
+  // The host writes them as PDF: '' when written, otherwise why not
+  TOhsPrintPdfEvent = function(const aTitle: string; const aSource: IOhsPrintSource;
+    const aFileName: string): string of object;
 
   TOhsUIRegistry = class
   private
@@ -160,6 +165,8 @@ type
     FTimers: TList;
     FOnStartTimer: TOhsTimerStartEvent;
     FOnStopTimer: TOhsTimerStopEvent;
+    FOnPrintPreview: TOhsPrintPreviewEvent;
+    FOnPrintPdf: TOhsPrintPdfEvent;
     function NewHandle: Integer;
     function GetTimerCount: Integer;
     function FindAdapter(const aLocation: TOhsLocation): TOhsUIAdapter;
@@ -237,12 +244,15 @@ type
     // Set both, or neither: without them a plugin gets no timers
     property OnStartTimer: TOhsTimerStartEvent read FOnStartTimer write FOnStartTimer;
     property OnStopTimer: TOhsTimerStopEvent read FOnStopTimer write FOnStopTimer;
+    // Without them a plugin's IOhsPrint does nothing, and ExportPdf says the host cannot print
+    property OnPrintPreview: TOhsPrintPreviewEvent read FOnPrintPreview write FOnPrintPreview;
+    property OnPrintPdf: TOhsPrintPdfEvent read FOnPrintPdf write FOnPrintPdf;
   end;
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
   TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite, IOhsSeries,
-    IOhsPreferences, IOhsDialogs, IOhsTimers)
+    IOhsPreferences, IOhsDialogs, IOhsTimers, IOhsPrint)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
@@ -253,6 +263,7 @@ type
     FWriteResult: string;
     FPreferenceValue: string;
     FDialogValue: string;
+    FPrintResult: string;
   public
     constructor Create(aRegistry: TOhsUIRegistry; const aName: string);
     procedure Detach;
@@ -303,6 +314,9 @@ type
     // IOhsTimers
     function StartTimer(aIntervalMs: Integer; const aSink: IOhsTimerSink): Integer; stdcall;
     procedure StopTimer(aHandle: Integer); stdcall;
+    // IOhsPrint
+    procedure Preview(aTitle: POhsChar; const aSource: IOhsPrintSource); stdcall;
+    function ExportPdf(aTitle: POhsChar; const aSource: IOhsPrintSource; aFileName: POhsChar): POhsChar; stdcall;
     property Name: string read FName write FName;
     // The plugin's id: its preferences are kept by it; the name when not set
     property Id: string read FId write FId;
@@ -1459,6 +1473,36 @@ begin
       FRegistry.StopTimer(aHandle,Self);
     except
     end;
+end;
+
+procedure TOhsPluginSite.Preview(aTitle: POhsChar; const aSource: IOhsPrintSource); stdcall;
+begin
+  if (FRegistry=nil) or (aSource=nil) or not Assigned(FRegistry.OnPrintPreview) then
+    Exit;
+  try
+    FRegistry.OnPrintPreview(OhsStr(aTitle),aSource);
+  except
+    on E: Exception do
+      FRegistry.Log('Cannot show the print preview: '+E.Message);
+  end;
+end;
+
+function TOhsPluginSite.ExportPdf(aTitle: POhsChar; const aSource: IOhsPrintSource; aFileName: POhsChar): POhsChar; stdcall;
+begin
+  if FRegistry=nil then
+    FPrintResult:='the plugin is unloaded'
+  else if aSource=nil then
+    FPrintResult:='there are no pages'
+  else if not Assigned(FRegistry.OnPrintPdf) then
+    FPrintResult:='the host cannot print'
+  else
+    try
+      FPrintResult:=FRegistry.OnPrintPdf(OhsStr(aTitle),aSource,OhsStr(aFileName));
+    except
+      on E: Exception do
+        FPrintResult:=E.Message;
+    end;
+  Result:=POhsChar(FPrintResult);
 end;
 
 function TOhsPluginSite.FileDialog(aSave: LongBool; aTitle, aFilter, aFileName: POhsChar): POhsChar; stdcall;

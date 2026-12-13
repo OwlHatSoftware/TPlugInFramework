@@ -37,6 +37,10 @@
         <Filename Value="..\..\src\core\ohs.plugin.manager.pas"/>
         <UnitName Value="ohs.plugin.manager"/>
       </Item>
+      <Item>
+        <Filename Value="..\..\src\core\ohs.plugin.drawing.pas"/>
+        <UnitName Value="ohs.plugin.drawing"/>
+      </Item>
     </Files>
     <RequiredPkgs>
       <Item>

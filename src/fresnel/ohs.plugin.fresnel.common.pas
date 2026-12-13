@@ -57,6 +57,7 @@ const
     '.ohs-table-right { text-align: right; }'+LineEnding+
     '.ohs-table-picked { background-color: #cce4f7; }'+LineEnding+
     // The periods share the width: a few get room, many get narrow, and none is wider than 64px.
+    '.ohs-drawing { flex-grow: 1; flex-shrink: 1; min-height: 160px; min-width: 200px; background-color: #ffffff; border: 1px solid #c8c8c8; }'+LineEnding+
     '.ohs-chart { display: flex; flex-direction: row; align-items: flex-end; justify-content: space-around; gap: 2px; height: 150px; min-height: 150px; flex-shrink: 0; overflow: hidden; padding: 0 4px; border-bottom: 1px solid #c8c8c8; }'+LineEnding+
     '.ohs-chart-period { display: flex; flex-direction: row; align-items: flex-end; gap: 1px; height: 100%; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 2px; max-width: 64px; }'+LineEnding+
     '.ohs-chart-bar { flex-grow: 3; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 36px; background-color: #2f6db5; }'+LineEnding+

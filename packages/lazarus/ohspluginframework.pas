@@ -8,8 +8,8 @@ unit ohspluginframework;
 interface
 
 uses
-  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data, ohs.plugin.registry, ohs.plugin.manager, 
-  LazarusPackageIntf;
+  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data, ohs.plugin.registry, 
+  ohs.plugin.manager, ohs.plugin.drawing, LazarusPackageIntf;
 
 implementation
 
