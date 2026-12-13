@@ -178,8 +178,20 @@ type
 
   { A base for plugins. Override DoInitialize to add commands and panels, and
     DoFinalize to let go of what you keep. Host is valid between the two. }
+  TOhsTimerEvent = procedure(aHandle: Integer) of object;
+
+  { A timer's tick as a method (IOhsTimers). }
+  TOhsTimerSink = class(TInterfacedObject, IOhsTimerSink)
+  private
+    FHandler: TOhsTimerEvent;
+  public
+    constructor Create(aHandler: TOhsTimerEvent);
+    procedure Tick(aHandle: Integer); stdcall;
+  end;
+
   TOhsPlugin = class(TInterfacedObject, IOhsPlugin)
   private
+    FTimers: array of Integer;
     FHost: IOhsHost;
     FInfo: TStringList;
     FInfoValue: string;
@@ -235,6 +247,18 @@ type
     // Asks the user for a file to save to or to open (IOhsDialogs); '' when cancelled or the
     // host has no dialogs
     function FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+    // What the host says of itself (IOhsHost.GetInfo, OHS_HOST_*); '' before Initialize
+    function HostInfo(const aKey: string): string;
+    // The host's feature level (OHS_API_LEVEL): 1 for a host that gives none
+    function ApiLevel: Integer;
+    // True when the host runs with no user to answer (OHS_HOST_BATCH)
+    function Batch: Boolean;
+    // An option the user gave the host for plugins (OHS_HOST_OPTION); '' when not given
+    function Option(const aKey: string): string;
+    // A timer of the host (IOhsTimers) that calls aHandler on the thread of the user
+    // interface; 0 when the host has none. It stops when the plugin is finalized.
+    function StartTimer(aIntervalMs: Integer; aHandler: TOhsTimerEvent): Integer;
+    procedure StopTimer(aHandle: Integer);
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -496,6 +520,24 @@ begin
       FHandler(OhsStr(aEvent),aContext);
   except
     OhsReportException('event '+OhsStr(aEvent));
+  end;
+end;
+
+{ TOhsTimerSink }
+
+constructor TOhsTimerSink.Create(aHandler: TOhsTimerEvent);
+begin
+  inherited Create;
+  FHandler:=aHandler;
+end;
+
+procedure TOhsTimerSink.Tick(aHandle: Integer); stdcall;
+begin
+  try
+    if Assigned(FHandler) then
+      FHandler(aHandle);
+  except
+    OhsReportException('timer');
   end;
 end;
 
@@ -922,6 +964,61 @@ begin
     and lPreferences.SetPreference(POhsChar(UTF8String(aKey)),POhsChar(UTF8String(aJson)));
 end;
 
+function TOhsPlugin.HostInfo(const aKey: string): string;
+begin
+  Result:='';
+  if FHost<>nil then
+    Result:=OhsStr(FHost.GetInfo(POhsChar(UTF8String(aKey))));
+end;
+
+function TOhsPlugin.ApiLevel: Integer;
+begin
+  Result:=StrToIntDef(HostInfo(OHS_HOST_APILEVEL),1);
+  if Result<1 then
+    Result:=1;
+end;
+
+function TOhsPlugin.Batch: Boolean;
+begin
+  Result:=SameText(HostInfo(OHS_HOST_BATCH),'true');
+end;
+
+function TOhsPlugin.Option(const aKey: string): string;
+begin
+  Result:=HostInfo(OHS_HOST_OPTION+aKey);
+end;
+
+function TOhsPlugin.StartTimer(aIntervalMs: Integer; aHandler: TOhsTimerEvent): Integer;
+var
+  lTimers: IOhsTimers;
+  lSink: IOhsTimerSink;
+begin
+  Result:=0;
+  lTimers:=nil;
+  if (FHost=nil) or not Supports(FHost,IOhsTimers,lTimers) then
+    Exit;
+  lSink:=TOhsTimerSink.Create(aHandler);
+  Result:=lTimers.StartTimer(aIntervalMs,lSink);
+  if Result<>0 then
+  begin
+    SetLength(FTimers,Length(FTimers)+1);
+    FTimers[High(FTimers)]:=Result;
+  end;
+end;
+
+procedure TOhsPlugin.StopTimer(aHandle: Integer);
+var
+  lTimers: IOhsTimers;
+  i: Integer;
+begin
+  for i:=High(FTimers) downto 0 do
+    if FTimers[i]=aHandle then
+      Delete(FTimers,i,1);
+  lTimers:=nil;
+  if (aHandle<>0) and (FHost<>nil) and Supports(FHost,IOhsTimers,lTimers) then
+    lTimers.StopTimer(aHandle);
+end;
+
 function TOhsPlugin.FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
 var
   lDialogs: IOhsDialogs;
@@ -1019,6 +1116,9 @@ begin
     for i:=0 to High(FSubscriptions) do
       FHost.Unsubscribe(FSubscriptions[i]);
   FSubscriptions:=nil;
+  for i:=High(FTimers) downto 0 do
+    StopTimer(FTimers[i]);
+  FTimers:=nil;
   if FHost<>nil then
     for i:=0 to High(FFields) do
       if Fields<>nil then

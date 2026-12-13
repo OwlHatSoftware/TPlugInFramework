@@ -51,6 +51,7 @@
     if Supports(aHost, IOhsStore, lStore) then ...
     if Supports(aHost, IOhsDataWrite, lWrite) then ...
     if Supports(aHost, IOhsSeries, lSeries) then ...
+    if Supports(aHost, IOhsTimers, lTimers) then ...
 
   IOhsDataAccess opens record sets by name ('activities', 'resources', ...): tables
   of text and numbers, a copy of the moment they were opened. Which record sets there
@@ -61,7 +62,18 @@
   plugin's own (JSON by key) in the host's document, such as a project file; setting
   one is an edit of the document. IOhsDataWrite changes the host's records, each change
   one edit, by the rules the host has for them. IOhsSeries puts amounts by period under
-  the bars of a chart, such as costs by month. }
+  the bars of a chart, such as costs by month. IOhsTimers ticks a plugin on the thread of the
+  user interface, so work the plugin does on threads of its own can report how far it got.
+
+  Feature level
+
+  Additions that do not break a plugin built before them keep OHS_PLUGIN_API_VERSION as it
+  is. Each set of them raises OHS_API_LEVEL, which a host gives as GetInfo('host.apilevel');
+  a host that gives none is at level 1. A plugin that needs an addition asks for it with
+  Supports, or checks the level in its Initialize:
+
+    1  this unit as first released
+    2  IOhsTimers, OHS_CTRL_PROGRESS, the keys host.batch and option.<key> }
 unit ohs.plugin.api;
 
 {$IFDEF FPC}
@@ -74,6 +86,9 @@ interface
 const
   // Raise when a change breaks plugins built for the previous version.
   OHS_PLUGIN_API_VERSION = 1;
+
+  // Goes up with each set of additions that does not break a plugin (see Feature level).
+  OHS_API_LEVEL = 2;
 
   // The name a plugin library exports its entry point under.
   OHS_PLUGIN_ENTRY = 'OhsPluginEntry';
@@ -101,6 +116,13 @@ const
   OHS_HOST_VERSION     = 'host.version';
   OHS_HOST_UI          = 'host.ui';     // 'fresnel' for the Fresnel adapters
   OHS_HOST_PLUGINDIR   = 'host.plugindir';
+  OHS_HOST_APILEVEL    = 'host.apilevel'; // OHS_API_LEVEL of the host; none is level 1
+  // 'true' when the host runs without a user to answer, such as from a command line: a
+  // plugin asks no questions and opens no windows then (level 2)
+  OHS_HOST_BATCH       = 'host.batch';
+  // The prefix of options the user gave the host for plugins, such as on its command
+  // line: GetInfo('option.iterations') (level 2). '' for an option not given.
+  OHS_HOST_OPTION      = 'option.';
 
   // IOhsCommand.GetKind
   OHS_CMD_BUTTON       = 0; // runs Execute
@@ -140,6 +162,10 @@ const
   // to 1 apart by #9 (a point for decimals). The first bar of a period is drawn strong,
   // the others lighter. Shares above 1 are drawn as 1.
   OHS_CTRL_CHART       = 10;
+  // How far work got (level 2): SetText with a share from 0 to 1, a point for decimals,
+  // such as '0.42', and after a #9 the text over the bar ('0.42'#9'420 of 1000'); the
+  // caption of AddControl is that text at first. GetText gives the share back.
+  OHS_CTRL_PROGRESS    = 11;
 
   // IOhsControlEvents.Event
   OHS_EVT_CLICK        = 1;
@@ -414,6 +440,22 @@ type
     procedure ShowSeries(aHandle: Integer; aShow: LongBool); stdcall;
     // Call after its amounts changed, such as on project.changed
     procedure SeriesChanged(aHandle: Integer); stdcall;
+  end;
+
+  { Implemented by a plugin: what to do at each tick of a timer. }
+  IOhsTimerSink = interface
+    ['{6C1E9A47-3B58-4D2F-8E06-A4B7C2D9F311}']
+    procedure Tick(aHandle: Integer); stdcall;
+  end;
+
+  { Timers of the host (level 2). The host calls Tick on the thread of its user interface,
+    every aIntervalMs milliseconds or a little later, until the timer is stopped; a plugin's
+    timers stop when it is unloaded. Supported by the IOhsHost of a host that has them. }
+  IOhsTimers = interface
+    ['{A93F5D20-7E41-4B8C-9D13-5F2E6B0C8A72}']
+    // A handle, never 0; 0 when the host cannot start one
+    function StartTimer(aIntervalMs: Integer; const aSink: IOhsTimerSink): Integer; stdcall;
+    procedure StopTimer(aHandle: Integer); stdcall;
   end;
 
   { Preferences of a plugin: values it keeps for the user apart from any document,

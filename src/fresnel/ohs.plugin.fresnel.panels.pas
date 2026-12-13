@@ -20,7 +20,7 @@ interface
 uses
   Classes, SysUtils,
   Fresnel.Classes, Fresnel.DOM, Fresnel.Controls, Fresnel.Edit, Fresnel.Memo, Fresnel.Toggles,
-  Fresnel.ComboBox, Fresnel.ListBox, Fresnel.Events, FCL.Events,
+  Fresnel.ComboBox, Fresnel.ListBox, Fresnel.ProgressBar, Fresnel.Events, FCL.Events,
   ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common;
 
 const
@@ -39,6 +39,8 @@ const
   cOhsComboClass = 'ohs-combo';
   cOhsLabelClass = 'ohs-label';
   cOhsChartClass = 'ohs-chart';
+  cOhsProgressClass = 'ohs-progress';
+  cOhsProgressBarClass = 'ohs-progress-bar';
   cOhsChartPeriodClass = 'ohs-chart-period';
   cOhsChartBarClass = 'ohs-chart-bar';
   cOhsChartBar2Class = 'ohs-chart-bar2';
@@ -61,6 +63,10 @@ type
     FRows: TList;
     FCells: array of array of string;
     FPicked: Integer;
+    // A progress control: the text over the bar, and the bar
+    FProgressText: TLabel;
+    FProgressBar: TProgressBar;
+    procedure SetProgress(const aText: string);
     procedure Fire(aEvent: Integer);
     procedure FillTable(const aText: string);
     procedure FillChart(const aText: string);
@@ -361,6 +367,13 @@ begin
   Result:=FKind;
 end;
 
+// Numbers to and from plugins have a point for decimals.
+function PointFormat: TFormatSettings;
+begin
+  Result:=DefaultFormatSettings;
+  Result.DecimalSeparator:='.';
+end;
+
 function TOhsFresnelControl.GetText: POhsChar; stdcall;
 var
   lCombo: TComboBox;
@@ -368,7 +381,9 @@ var
 begin
   FText:='';
   try
-    if FElement is TLabel then
+    if FProgressBar<>nil then
+      FText:=FormatFloat('0.####',FProgressBar.Position,PointFormat)
+    else if FElement is TLabel then
       FText:=TLabel(FElement).Caption
     else if FElement is TTextButton then
       FText:=TTextButton(FElement).Caption
@@ -408,6 +423,26 @@ begin
   Result:=POhsChar(FText);
 end;
 
+procedure TOhsFresnelControl.SetProgress(const aText: string);
+var
+  lShare: Double;
+  lTab: Integer;
+begin
+  lTab:=Pos(#9,aText);
+  if lTab>0 then
+  begin
+    lShare:=StrToFloatDef(Trim(Copy(aText,1,lTab-1)),0,PointFormat);
+    FProgressText.Caption:=Copy(aText,lTab+1,MaxInt);
+  end
+  else
+    lShare:=StrToFloatDef(Trim(aText),0,PointFormat);
+  if lShare<0 then
+    lShare:=0
+  else if lShare>1 then
+    lShare:=1;
+  FProgressBar.Position:=lShare;
+end;
+
 procedure TOhsFresnelControl.SetText(aText: POhsChar); stdcall;
 var
   lText: string;
@@ -415,7 +450,9 @@ var
 begin
   lText:=OhsStr(aText);
   try
-    if FElement is TLabel then
+    if FProgressBar<>nil then
+      SetProgress(lText)
+    else if FElement is TLabel then
       TLabel(FElement).Caption:=lText
     else if FElement is TTextButton then
       TTextButton(FElement).Caption:=lText
@@ -758,6 +795,21 @@ begin
         begin
           lElement:=TDiv.Create(Owner);
           lElement.AddCSSClass(cOhsChartClass);
+        end;
+      OHS_CTRL_PROGRESS:
+        begin
+          lElement:=TDiv.Create(Owner);
+          lElement.AddCSSClass(cOhsProgressClass);
+          lControl.FProgressText:=TLabel.Create(Owner);
+          lControl.FProgressText.Caption:=lCaption;
+          lControl.FProgressText.AddCSSClass(cOhsLabelClass);
+          lControl.FProgressText.Parent:=lElement;
+          lControl.FProgressBar:=TProgressBar.Create(Owner);
+          lControl.FProgressBar.Min:=0;
+          lControl.FProgressBar.Max:=1;
+          lControl.FProgressBar.Position:=0;
+          lControl.FProgressBar.AddCSSClass(cOhsProgressBarClass);
+          lControl.FProgressBar.Parent:=lElement;
         end;
     else
       lControl.Free;

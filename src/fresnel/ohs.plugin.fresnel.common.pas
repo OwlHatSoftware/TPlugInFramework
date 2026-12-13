@@ -61,6 +61,8 @@ const
     '.ohs-chart-period { display: flex; flex-direction: row; align-items: flex-end; gap: 1px; height: 100%; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 2px; max-width: 64px; }'+LineEnding+
     '.ohs-chart-bar { flex-grow: 3; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 36px; background-color: #2f6db5; }'+LineEnding+
     '.ohs-chart-bar2 { flex-grow: 2; flex-shrink: 1; flex-basis: 0; min-width: 1px; max-width: 24px; background-color: #9fc0e6; }'+LineEnding+
+    '.ohs-progress { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }'+LineEnding+
+    '.ohs-progress-bar { height: 16px; }'+LineEnding+
     '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }'+LineEnding+
     '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
     '.ohs-panel-row > .ohs-panel-group:only-child { flex-grow: 0; flex-basis: auto; align-self: flex-start; }'+LineEnding+

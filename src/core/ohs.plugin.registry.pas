@@ -138,6 +138,10 @@ type
   TOhsPreferenceSetEvent = function(const aPlugin, aKey, aJson: string): string of object;
   // Asks the user for a file (IOhsDialogs); '' when cancelled
   TOhsFileDialogEvent = function(aSave: Boolean; const aTitle, aFilter, aFileName: string): string of object;
+  // The host starts a timer of its own for a plugin's timer (IOhsTimers) and calls
+  // TOhsUIRegistry.TimerTick(aHandle) at each tick, on the thread of its user interface
+  TOhsTimerStartEvent = procedure(aHandle, aIntervalMs: Integer) of object;
+  TOhsTimerStopEvent = procedure(aHandle: Integer) of object;
 
   TOhsUIRegistry = class
   private
@@ -153,7 +157,11 @@ type
     FOnGetPreference: TOhsPreferenceGetEvent;
     FOnSetPreference: TOhsPreferenceSetEvent;
     FOnFileDialog: TOhsFileDialogEvent;
+    FTimers: TList;
+    FOnStartTimer: TOhsTimerStartEvent;
+    FOnStopTimer: TOhsTimerStopEvent;
     function NewHandle: Integer;
+    function GetTimerCount: Integer;
     function FindAdapter(const aLocation: TOhsLocation): TOhsUIAdapter;
     function AddItem(aOwner: TObject; aKind: TOhsContributionKind; const aLocation: string): TOhsContribution;
     procedure Show(aItem: TOhsContribution);
@@ -203,6 +211,17 @@ type
     function SetPreference(const aPlugin, aKey, aJson: string): Boolean;
     // The file the user picked, '' when cancelled or the host has no dialogs
     function FileDialog(aSave: Boolean; const aTitle, aFilter, aFileName: string): string;
+    // A plugin's timer (IOhsTimers); 0 when the host has no timers (OnStartTimer). The interval
+    // is at least 10 ms.
+    function StartTimer(aOwner: TObject; aIntervalMs: Integer; const aSink: IOhsTimerSink): Integer;
+    // aOwner nil stops whatever timer the handle is
+    procedure StopTimer(aHandle: Integer; aOwner: TObject = nil);
+    procedure StopOwnerTimers(aOwner: TObject);
+    // Called by the host at a tick of the timer aHandle: ticks the plugin's sink. False when
+    // there is no such timer any more, so the host stops its own.
+    function TimerTick(aHandle: Integer): Boolean;
+    // The timers running, of all plugins
+    property TimerCount: Integer read GetTimerCount;
     property Count: Integer read GetCount;
     property Items[aIndex: Integer]: TOhsContribution read GetItem;
     // Answers to IOhsHost.GetInfo, as name=value
@@ -215,12 +234,15 @@ type
     property OnGetPreference: TOhsPreferenceGetEvent read FOnGetPreference write FOnGetPreference;
     property OnSetPreference: TOhsPreferenceSetEvent read FOnSetPreference write FOnSetPreference;
     property OnFileDialog: TOhsFileDialogEvent read FOnFileDialog write FOnFileDialog;
+    // Set both, or neither: without them a plugin gets no timers
+    property OnStartTimer: TOhsTimerStartEvent read FOnStartTimer write FOnStartTimer;
+    property OnStopTimer: TOhsTimerStopEvent read FOnStopTimer write FOnStopTimer;
   end;
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
   TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite, IOhsSeries,
-    IOhsPreferences, IOhsDialogs)
+    IOhsPreferences, IOhsDialogs, IOhsTimers)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
@@ -278,6 +300,9 @@ type
     function SetPreference(aKey, aJson: POhsChar): LongBool; stdcall;
     // IOhsDialogs
     function FileDialog(aSave: LongBool; aTitle, aFilter, aFileName: POhsChar): POhsChar; stdcall;
+    // IOhsTimers
+    function StartTimer(aIntervalMs: Integer; const aSink: IOhsTimerSink): Integer; stdcall;
+    procedure StopTimer(aHandle: Integer); stdcall;
     property Name: string read FName write FName;
     // The plugin's id: its preferences are kept by it; the name when not set
     property Id: string read FId write FId;
@@ -294,6 +319,12 @@ type
     Owner: TObject;
     Event: string;
     Sink: IOhsEventSink;
+  end;
+
+  TOhsTimer = class
+    Handle: Integer;
+    Owner: TObject;
+    Sink: IOhsTimerSink;
   end;
 
 function OhsParseLocation(const aText: string): TOhsLocation;
@@ -464,6 +495,8 @@ begin
   FSubscriptions:=TList.Create;
   FInfo:=TStringList.Create;
   FInfo.Values[OHS_HOST_UI]:='none';
+  FInfo.Values[OHS_HOST_APILEVEL]:=IntToStr(OHS_API_LEVEL);
+  FTimers:=TList.Create;
   FData:=TOhsDataRegistry.Create;
   FData.OnLog:=Log;
 end;
@@ -475,6 +508,10 @@ begin
   for i:=FSubscriptions.Count-1 downto 0 do
     TObject(FSubscriptions[i]).Free;
   FSubscriptions.Free;
+  // the host's own timers go with the host
+  for i:=FTimers.Count-1 downto 0 do
+    TObject(FTimers[i]).Free;
+  FTimers.Free;
   // the controls belong to the host and go with it; only let go of the plugin objects
   for i:=FItems.Count-1 downto 0 do
     TOhsContribution(FItems[i]).Free;
@@ -782,6 +819,7 @@ begin
   end;
   FData.RemoveOwner(aOwner);
   UnsubscribeOwner(aOwner);
+  StopOwnerTimers(aOwner);
 end;
 
 procedure TOhsUIRegistry.CommandChanged(const aCommand: IOhsCommand);
@@ -1022,6 +1060,93 @@ begin
         Result:='';
         Log('Cannot show a file dialog: '+E.Message);
       end;
+    end;
+end;
+
+function TOhsUIRegistry.GetTimerCount: Integer;
+begin
+  Result:=FTimers.Count;
+end;
+
+function TOhsUIRegistry.StartTimer(aOwner: TObject; aIntervalMs: Integer; const aSink: IOhsTimerSink): Integer;
+var
+  lTimer: TOhsTimer;
+begin
+  Result:=0;
+  if (aSink=nil) or not Assigned(FOnStartTimer) or not Assigned(FOnStopTimer) then
+    Exit;
+  if aIntervalMs<10 then
+    aIntervalMs:=10;
+  lTimer:=TOhsTimer.Create;
+  lTimer.Handle:=NewHandle;
+  lTimer.Owner:=aOwner;
+  lTimer.Sink:=aSink;
+  FTimers.Add(lTimer);
+  try
+    FOnStartTimer(lTimer.Handle,aIntervalMs);
+  except
+    on E: Exception do
+    begin
+      FTimers.Remove(lTimer);
+      lTimer.Free;
+      Log('Cannot start a timer: '+E.Message);
+      Exit;
+    end;
+  end;
+  Result:=lTimer.Handle;
+end;
+
+procedure TOhsUIRegistry.StopTimer(aHandle: Integer; aOwner: TObject);
+var
+  i: Integer;
+  lTimer: TOhsTimer;
+begin
+  for i:=FTimers.Count-1 downto 0 do
+  begin
+    lTimer:=TOhsTimer(FTimers[i]);
+    if (lTimer.Handle=aHandle) and ((aOwner=nil) or (lTimer.Owner=aOwner)) then
+    begin
+      FTimers.Delete(i);
+      lTimer.Free;
+      if Assigned(FOnStopTimer) then
+        try
+          FOnStopTimer(aHandle);
+        except
+          on E: Exception do
+            Log('Cannot stop a timer: '+E.Message);
+        end;
+    end;
+  end;
+end;
+
+procedure TOhsUIRegistry.StopOwnerTimers(aOwner: TObject);
+var
+  i: Integer;
+begin
+  for i:=FTimers.Count-1 downto 0 do
+    if (i<FTimers.Count) and (TOhsTimer(FTimers[i]).Owner=aOwner) then
+      StopTimer(TOhsTimer(FTimers[i]).Handle,aOwner);
+end;
+
+function TOhsUIRegistry.TimerTick(aHandle: Integer): Boolean;
+var
+  i: Integer;
+  lSink: IOhsTimerSink;
+begin
+  lSink:=nil;
+  for i:=0 to FTimers.Count-1 do
+    if TOhsTimer(FTimers[i]).Handle=aHandle then
+    begin
+      lSink:=TOhsTimer(FTimers[i]).Sink;
+      Break;
+    end;
+  Result:=lSink<>nil;
+  if Result then
+    try
+      lSink.Tick(aHandle);
+    except
+      on E: Exception do
+        Log('Timer tick failed: '+E.Message);
     end;
 end;
 
@@ -1313,6 +1438,26 @@ begin
       Result:=FRegistry.SetPreference(SiteId,OhsStr(aKey),OhsStr(aJson));
     except
       Result:=False;
+    end;
+end;
+
+function TOhsPluginSite.StartTimer(aIntervalMs: Integer; const aSink: IOhsTimerSink): Integer; stdcall;
+begin
+  Result:=0;
+  if FRegistry<>nil then
+    try
+      Result:=FRegistry.StartTimer(Self,aIntervalMs,aSink);
+    except
+      Result:=0;
+    end;
+end;
+
+procedure TOhsPluginSite.StopTimer(aHandle: Integer); stdcall;
+begin
+  if FRegistry<>nil then
+    try
+      FRegistry.StopTimer(aHandle,Self);
+    except
     end;
 end;
 

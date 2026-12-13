@@ -815,6 +815,120 @@ begin
 end;
 
 type
+  { The host's side of timers: which run, and ticks by hand. }
+  THostTimers = class
+  public
+    Running: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+    procedure Start(aHandle, aIntervalMs: Integer);
+    procedure Stop(aHandle: Integer);
+  end;
+
+  { A plugin that counts its timer's ticks, and stops it at the third. }
+  TTimerPlugin = class(TOhsPlugin)
+  public
+    Ticks: Integer;
+    Timer: Integer;
+    procedure Tick(aHandle: Integer);
+  protected
+    procedure DoInitialize; override;
+  end;
+
+constructor THostTimers.Create;
+begin
+  inherited Create;
+  Running:=TStringList.Create;
+end;
+
+destructor THostTimers.Destroy;
+begin
+  Running.Free;
+  inherited Destroy;
+end;
+
+procedure THostTimers.Start(aHandle, aIntervalMs: Integer);
+begin
+  Running.Values[IntToStr(aHandle)]:=IntToStr(aIntervalMs);
+end;
+
+procedure THostTimers.Stop(aHandle: Integer);
+begin
+  if Running.IndexOfName(IntToStr(aHandle))>=0 then
+    Running.Delete(Running.IndexOfName(IntToStr(aHandle)));
+end;
+
+procedure TTimerPlugin.DoInitialize;
+begin
+end;
+
+procedure TTimerPlugin.Tick(aHandle: Integer);
+begin
+  Inc(Ticks);
+  if Ticks=3 then
+    StopTimer(aHandle);
+end;
+
+procedure TestTimersAndLevel;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lHost: THostTimers;
+  lPlugin, lOther: TTimerPlugin;
+  lTimers: IOhsTimers;
+  lHandle: Integer;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lHost:=THostTimers.Create;
+  try
+    lPlugin:=TTimerPlugin.Create('timer.plugin','Timers','1');
+    lManager.AddPlugin(lPlugin);
+    // The feature level and the host's keys
+    Check(lPlugin.ApiLevel=OHS_API_LEVEL,'the registry gives its level: '+IntToStr(lPlugin.ApiLevel));
+    lRegistry.Info.Values[OHS_HOST_APILEVEL]:='';
+    Check(lPlugin.ApiLevel=1,'a host that gives none is at level 1');
+    Check(not lPlugin.Batch,'not batch');
+    Check(lPlugin.Option('iterations')='','no option');
+    lRegistry.Info.Values[OHS_HOST_BATCH]:='true';
+    lRegistry.Info.Values[OHS_HOST_OPTION+'iterations']:='500';
+    Check(lPlugin.Batch,'batch');
+    Check(lPlugin.Option('iterations')='500','an option');
+    Check(lPlugin.HostInfo(OHS_HOST_UI)='none','host info');
+    // No timers without the host's methods
+    Check(Supports(lPlugin.Host,IOhsTimers,lTimers),'the site has IOhsTimers');
+    lTimers:=nil;
+    Check(lPlugin.StartTimer(100,lPlugin.Tick)=0,'no timer without the host''s methods');
+    lRegistry.OnStartTimer:=lHost.Start;
+    lRegistry.OnStopTimer:=lHost.Stop;
+    lPlugin.Timer:=lPlugin.StartTimer(5,lPlugin.Tick);
+    Check(lPlugin.Timer<>0,'a timer');
+    Check(lHost.Running.Values[IntToStr(lPlugin.Timer)]='10','started by the host, at least 10 ms: '+lHost.Running.Text);
+    Check(lRegistry.TimerTick(lPlugin.Timer) and (lPlugin.Ticks=1),'a tick');
+    Check(lRegistry.TimerTick(lPlugin.Timer) and (lPlugin.Ticks=2),'another');
+    Check(lRegistry.TimerTick(lPlugin.Timer) and (lPlugin.Ticks=3),'the third, which stops it');
+    Check(lHost.Running.Count=0,'the host''s timer stopped');
+    Check(not lRegistry.TimerTick(lPlugin.Timer) and (lPlugin.Ticks=3),'no tick after the stop');
+    Check(lRegistry.TimerCount=0,'none left');
+    // Another plugin cannot stop a timer it does not own; unloading stops them
+    lOther:=TTimerPlugin.Create('timer.other','Other','1');
+    lManager.AddPlugin(lOther);
+    lHandle:=lPlugin.StartTimer(250,lPlugin.Tick);
+    lOther.Timer:=lOther.StartTimer(1000,lOther.Tick);
+    Check(lRegistry.TimerCount=2,'two timers');
+    lOther.StopTimer(lHandle);
+    Check(lRegistry.TimerCount=2,'not another plugin''s timer');
+    lManager.UnloadAll;
+    Check(lRegistry.TimerCount=0,'unloading stops them');
+    Check(lHost.Running.Count=0,'and the host''s: '+lHost.Running.Text);
+  finally
+    lManager.Free;
+    lRegistry.Free;
+    lHost.Free;
+  end;
+end;
+
+type
   { A plugin whose command and cells fail. }
   TFailingPlugin = class(TOhsPlugin)
   public
@@ -928,6 +1042,7 @@ begin
   TestStore;
   TestSeries;
   TestPreferences;
+  TestTimersAndLevel;
   TestRefusal;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));
