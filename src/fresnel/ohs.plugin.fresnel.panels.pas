@@ -34,6 +34,9 @@ const
   cOhsTableCellClass = 'ohs-table-cell';
   cOhsTableRightClass = 'ohs-table-right';
   cOhsTablePickedClass = 'ohs-table-picked';
+  // A table's titles stay in place over its rows, which scroll in a box of their own.
+  cOhsTableHeadBoxClass = 'ohs-table-headbox';
+  cOhsTableBodyClass = 'ohs-table-body';
   cOhsListClass = 'ohs-list';
   cOhsEditClass = 'ohs-edit';
   cOhsMemoClass = 'ohs-memo';
@@ -65,6 +68,9 @@ type
     FRows: TList;
     FCells: array of array of string;
     FPicked: Integer;
+    // The box of the titles, which does not scroll, and the box of the rows, which does.
+    FTableHead: TDiv;
+    FTableBody: TDiv;
     // A progress control: the text over the bar, and the bar
     FProgressText: TLabel;
     FProgressBar: TProgressBar;
@@ -227,6 +233,18 @@ begin
   FRows.Clear;
   FCells:=nil;
   FPicked:=-1;
+  if FTableHead=nil then
+  begin
+    FTableHead:=TDiv.Create(FElement.Owner);
+    FTableHead.AddCSSClass(cOhsTableHeadBoxClass);
+    FTableHead.Parent:=FElement;
+    FTableBody:=TDiv.Create(FElement.Owner);
+    FTableBody.AddCSSClass(cOhsTableBodyClass);
+    FTableBody.Parent:=FElement;
+  end;
+  // The rows always have a scrollbar; the titles leave as much room on the right, so the columns line up.
+  if FElement.Viewport<>nil then
+    FTableHead.Style:=Format('padding-right: %dpx;',[Round(FElement.Viewport.ScrollbarsWidth[False])]);
   lLines:=TStringList.Create;
   lCells:=TStringList.Create;
   try
@@ -278,7 +296,10 @@ begin
         lText.Parent:=lCell;
         lCell.Parent:=lRow;
       end;
-      lRow.Parent:=FElement;
+      if r=0 then
+        lRow.Parent:=FTableHead
+      else
+        lRow.Parent:=FTableBody;
       FRows.Add(lRow);
     end;
   finally

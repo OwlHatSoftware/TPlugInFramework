@@ -50,7 +50,10 @@ const
     '.ohs-window .ohs-memo { flex-grow: 1; }'+LineEnding+
     // A list in a window takes the room that is left, as a memo or a table does.
     '.ohs-window .ohs-list { flex-grow: 1; }'+LineEnding+
-    '.ohs-table { display: flex; flex-direction: column; overflow: auto; min-height: 80px; flex-grow: 1; border: 1px solid #c8c8c8; }'+LineEnding+
+    // The table does not scroll itself: its titles stay in place and only the box of its rows scrolls.
+    '.ohs-table { display: flex; flex-direction: column; overflow: hidden; min-height: 80px; flex-grow: 1; border: 1px solid #c8c8c8; }'+LineEnding+
+    '.ohs-table-headbox { display: flex; flex-direction: column; flex-shrink: 0; }'+LineEnding+
+    '.ohs-table-body { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-height: 0; overflow-x: hidden; overflow-y: scroll; }'+LineEnding+
     '.ohs-table-row { display: flex; flex-direction: row; align-items: center; height: 22px; flex-shrink: 0; }'+LineEnding+
     '.ohs-table-head { font-weight: bold; }'+LineEnding+
     '.ohs-table-cell { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; padding: 0 6px; white-space: nowrap; overflow: hidden; }'+LineEnding+
@@ -65,6 +68,14 @@ const
     '.ohs-progress { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }'+LineEnding+
     '.ohs-progress-bar { height: 16px; }'+LineEnding+
     '.ohs-window { display: flex; flex-direction: column; gap: 6px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }'+LineEnding+
+    // In a window the labels, rows and buttons keep their height: only a drawing, table, list or memo gives way.
+    // Before, a long table pushed the rows around it down to nothing, and they were drawn over each other.
+    '.ohs-window > * { flex-shrink: 0; }'+LineEnding+
+    // A table and a drawing share the room that is left, the drawing the larger part; the table scrolls.
+    '.ohs-window > .ohs-table { flex-basis: 0; flex-grow: 2; flex-shrink: 1; }'+LineEnding+
+    '.ohs-window > .ohs-drawing { flex-grow: 3; flex-shrink: 1; min-height: 200px; }'+LineEnding+
+    '.ohs-window > .ohs-list { flex-shrink: 1; }'+LineEnding+
+    '.ohs-window > .ohs-memo { flex-shrink: 1; }'+LineEnding+
     '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
     '.ohs-panel-row > .ohs-panel-group:only-child { flex-grow: 0; flex-basis: auto; align-self: flex-start; }'+LineEnding+
     '.ohs-tab > * { flex-shrink: 0; }';

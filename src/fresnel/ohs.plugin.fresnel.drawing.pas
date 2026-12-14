@@ -191,25 +191,28 @@ var
   i, j: Integer;
   lFont: IFresnelFont;
   lSize: TFresnelPoint;
-  x, y, w, h: Double;
+  // Not x, y, w and h: inside the with below those would be the item's own X, Y, W and H (Pascal does not tell
+  // case apart), so each paint moved the item to where it was drawn, and the next one, after a scroll, drew the
+  // rectangles and texts far off (XERTools planner 1.8.0, Monte Carlo's chart).
+  lX, lY, lW, lH: Double;
 begin
   for i:=0 to High(aDrawing.Items) do
     with aDrawing.Items[i] do
       case Kind of
         odkRect:
           begin
-            x:=aLeft+Math.Min(X,X+W)*aScale;
-            y:=aTop+Math.Min(Y,Y+H)*aScale;
-            w:=Abs(W)*aScale;
-            h:=Abs(H)*aScale;
+            lX:=aLeft+Math.Min(X,X+W)*aScale;
+            lY:=aTop+Math.Min(Y,Y+H)*aScale;
+            lW:=Abs(W)*aScale;
+            lH:=Abs(H)*aScale;
             if Fill<>'' then
-              aRenderer.FillRect(OhsRoleColor(Fill),RectFre(x,y,x+w,y+h));
+              aRenderer.FillRect(OhsRoleColor(Fill),RectFre(lX,lY,lX+lW,lY+lH));
             if Color<>'' then
             begin
-              aRenderer.Line(OhsRoleColor(Color),x,y,x+w,y);
-              aRenderer.Line(OhsRoleColor(Color),x+w,y,x+w,y+h);
-              aRenderer.Line(OhsRoleColor(Color),x+w,y+h,x,y+h);
-              aRenderer.Line(OhsRoleColor(Color),x,y+h,x,y);
+              aRenderer.Line(OhsRoleColor(Color),lX,lY,lX+lW,lY);
+              aRenderer.Line(OhsRoleColor(Color),lX+lW,lY,lX+lW,lY+lH);
+              aRenderer.Line(OhsRoleColor(Color),lX+lW,lY+lH,lX,lY+lH);
+              aRenderer.Line(OhsRoleColor(Color),lX,lY+lH,lX,lY);
             end;
           end;
         odkLine:
@@ -231,12 +234,12 @@ begin
             if (lFont=nil) or (Text='') then
               Continue;
             lSize:=lFont.TextSize(Text);
-            x:=aLeft+X*aScale;
+            lX:=aLeft+X*aScale;
             case Align of
-              odaCenter: x:=x-lSize.X/2;
-              odaRight: x:=x-lSize.X;
+              odaCenter: lX:=lX-lSize.X/2;
+              odaRight: lX:=lX-lSize.X;
             end;
-            aRenderer.TextOut(x,aTop+Y*aScale,lFont,OhsRoleColor(Color),Text);
+            aRenderer.TextOut(lX,aTop+Y*aScale,lFont,OhsRoleColor(Color),Text);
           end;
       end;
 end;
