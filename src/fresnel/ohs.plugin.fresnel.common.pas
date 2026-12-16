@@ -42,6 +42,9 @@ const
     '.ohs-panel-row > .ohs-panel-group { flex-grow: 1; flex-basis: 0; align-self: stretch; }'+LineEnding+
     '.ohs-panel-group > .ohs-panel-row > .ohs-label { min-width: 90px; }'+LineEnding+
     '.ohs-panel-group > .ohs-list { flex-grow: 1; }'+LineEnding+
+    // A group's caption stands above its box: after a label it covered the label's text (XERTools planner,
+    // Monte Carlo's page without a licence, B6 of the test report of UT-20).
+    '.ohs-label + .ohs-panel-group { margin-top: 8px; }'+LineEnding+
     '.ohs-list { min-height: 100px; }'+LineEnding+
     '.ohs-edit { min-width: 120px; }'+LineEnding+
     '.ohs-combo { min-width: 120px; }'+LineEnding+
