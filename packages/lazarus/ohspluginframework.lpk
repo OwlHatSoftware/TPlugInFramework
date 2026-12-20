@@ -41,6 +41,18 @@
         <Filename Value="..\..\src\core\ohs.plugin.drawing.pas"/>
         <UnitName Value="ohs.plugin.drawing"/>
       </Item>
+      <Item>
+        <Filename Value="..\..\src\core\ohs.plugin.scene.pas"/>
+        <UnitName Value="ohs.plugin.scene"/>
+      </Item>
+      <Item>
+        <Filename Value="..\..\src\core\ohs.plugin.properties.pas"/>
+        <UnitName Value="ohs.plugin.properties"/>
+      </Item>
+      <Item>
+        <Filename Value="..\..\src\core\ohs.plugin.clipboard.pas"/>
+        <UnitName Value="ohs.plugin.clipboard"/>
+      </Item>
     </Files>
     <RequiredPkgs>
       <Item>

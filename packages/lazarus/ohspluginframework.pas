@@ -9,7 +9,8 @@ interface
 
 uses
   ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data, ohs.plugin.registry, 
-  ohs.plugin.manager, ohs.plugin.drawing, LazarusPackageIntf;
+  ohs.plugin.manager, ohs.plugin.drawing, ohs.plugin.scene, ohs.plugin.properties,
+  ohs.plugin.clipboard, LazarusPackageIntf;
 
 implementation
 

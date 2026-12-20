@@ -34,7 +34,9 @@
     gantt:<id>                  a column on the table of an ohsGantt chart, or a series
                                 under its bars (IOhsSeries)
     window:[<width>x<height>]   a panel in a window of its own, such as window:600x400;
-                                Remove closes it, and OHS_EVT_CLOSE says the user did
+                                Remove closes it, and OHS_EVT_CLOSE says the user did.
+                                The host waits until it closes; not with ',free' behind
+                                the size (level 4)
     tab:<id>                    a panel on a page of its own of a host's tabs <id>,
                                 the page named by the panel's caption
 
@@ -53,6 +55,7 @@
     if Supports(aHost, IOhsSeries, lSeries) then ...
     if Supports(aHost, IOhsTimers, lTimers) then ...
     if Supports(aHost, IOhsPrint, lPrint) then ...
+    if Supports(aHost, IOhsClipboard, lClipboard) then ...
 
   IOhsDataAccess opens record sets by name ('activities', 'resources', ...): tables
   of text and numbers, a copy of the moment they were opened. Which record sets there
@@ -76,6 +79,9 @@
     1  this unit as first released
     2  IOhsTimers, OHS_CTRL_PROGRESS, the keys host.batch and option.<key>
     3  OHS_CTRL_DRAWING, IOhsPrint and IOhsPrintSource
+    4  OHS_CTRL_CANVAS with IOhsCanvas and its events, OHS_CTRL_COLOUR, OHS_CTRL_TREE,
+       OHS_CTRL_PROPERTIES, IOhsScenePages, IOhsPagePictures, IOhsClipboard, IOhsBatchReport
+       with OHS_EVENT_BATCH, the keys selection.*
 
   Drawings
 
@@ -95,6 +101,64 @@
   A click on the drawing gives OHS_EVT_CLICK; GetText then gives the id of the primitive
   under the mouse, the last drawn first ('' for none). IOhsPrint prints pages of display
   lists through the host's own print preview and PDF, in its title block. }
+(* Canvases (level 4)
+
+  OHS_CTRL_CANVAS shows a scene the user works in: items, each with an id and the shapes
+  it is drawn with, in drawing units (millimetres) with y going up. The host draws, zooms,
+  pans, finds the item under the mouse and marks the selected ones; what a drag does is the
+  plugin's to say. It hears of the mouse and the keys with the id of the item, and sends the
+  items that changed. AddControl gives nil on a host without a canvas.
+
+  The control also supports IOhsCanvas:
+
+    lControl:=lPanel.AddControl(OHS_CTRL_CANVAS,'plate','');
+    if Supports(lControl, IOhsCanvas, lCanvas) then ...
+
+  A scene is JSON, whole ("whole": true, everything before it goes) or the changes to the one
+  shown. All members but "items" may be left out, and then stay as they were:
+
+    { "whole": true,
+      "layers": [ {"id": "grid", "locked": true}, {"id": "content"} ],
+      "styles": { "bar": {"pen": {"color": "#FF1F3864", "width": 1, "weightMM": 0.18},
+                          "brush": {"color": "#FF8FB4E3", "style": "solid"}} },
+      "page": [0, -297, 420, 297], "rulers": true, "pan": true,
+      "items": [ {"id": "e1", "layer": "content", "z": 5, "grips": "lr",
+                  "shapes": [ {"style": "bar", "type": "TPolygon2D", "points": [[0, 0], ...]} ]} ],
+      "links": [ {"box": [20, -40, 80, -32], "url": "https://example.com"} ],
+      "remove": [ "e7" ] }
+
+    layers  from the back to the front, 255 at most. The user cannot pick items of a "locked"
+            one, and sees nothing of a "hidden" one
+    styles  pens and brushes by name, as many as needed, in the form OHSCADSys gives its layers
+            in JSON: the pen's colour is also the colour of text. "opaque": false is no
+            background behind text
+    page    left, bottom, width and height of the paper, drawn as an outline; null for none
+    pan     true: dragging where there is no item moves the view. Otherwise those mouse events go
+            to the plugin too, with no item; the middle button always moves the view. With "pan" a
+            click on nothing that does not move is still told, as down and up
+    items   "z" orders the items of a layer, lowest at the back; "grips" are the sides and
+            corners of a selected item that can be dragged: l, r, t, b, lt, rt, lb, rb, apart by
+            spaces. An item sent again is replaced as a whole; what it had for layer, z and
+            grips stays when the new one does not say. "clip" is the left, bottom, right and top
+            its shapes are cut off at
+    links   boxes (left, bottom, right, top) that lead somewhere on a page of IOhsScenePages. A PDF
+            has them; a canvas pays them no heed
+    shapes  the standard 2D shapes of OHSCADSys in its JSON (CS4JSON), with the name of a style
+
+  ohs.plugin.scene writes scenes and overlays and reads events. After an event GetText of the
+  control (and IOhsCanvas.GetEvent) tells what it was, its fields apart by #9:
+
+    <what> <item> <grip> <x> <y> <button> <keys> <value>
+
+    what    down, move, up, hover (OHS_EVT_MOUSE), key, wheel, dblclick, context, menu
+    button  left, middle or right
+    keys    of shift, ctrl, alt and meta those that are down, apart by spaces
+    value   the key ('Delete', 'ArrowLeft', 'a'), the notches of the wheel, or the id of the
+            item picked in the menu
+
+  Moves are told while a button is down, and as hover when the mouse comes over another item or
+  grip. While a button is down, items that change are drawn over the picture, so a drag stays
+  quick however large the scene is. *)
 unit ohs.plugin.api;
 
 {$IFDEF FPC}
@@ -109,7 +173,7 @@ const
   OHS_PLUGIN_API_VERSION = 1;
 
   // Goes up with each set of additions that does not break a plugin (see Feature level).
-  OHS_API_LEVEL = 3;
+  OHS_API_LEVEL = 4;
 
   // The name a plugin library exports its entry point under.
   OHS_PLUGIN_ENTRY = 'OhsPluginEntry';
@@ -190,6 +254,32 @@ const
   // A drawing (level 3): SetItems with a display list (see Drawings above). A click gives
   // OHS_EVT_CLICK, and GetText the id of the primitive under the mouse.
   OHS_CTRL_DRAWING     = 12;
+  // A scene to work in (level 4, see Canvases above): SetItems with a scene, GetText after an
+  // event what it was; the rest through IOhsCanvas. nil on a host without one.
+  OHS_CTRL_CANVAS      = 13;
+  // A colour (level 4): GetText and SetText as #RRGGBB, '' for none. OHS_EVT_CHANGE.
+  OHS_CTRL_COLOUR      = 14;
+  // A tree to pick from (level 4): SetItems with a line per node, from the top down, its level
+  // (from 0), id and text apart by #9. GetText and SetText are the id of the node picked,
+  // GetItemIndex and SetItemIndex its line. OHS_EVT_CHANGE.
+  OHS_CTRL_TREE        = 15;
+  // A list of properties to edit (level 4): SetItems with a line per property, fields apart by
+  // #9 (ohs.plugin.properties writes and reads them):
+  //   group  <caption>
+  //   text | number | check | colour | label  <id> <caption> <value>
+  //   list  <id> <caption> <value> <choices apart by |>
+  // Numbers have a point for decimals, a check is true or false. OHS_EVT_CHANGE, after which
+  // GetText gives '<id>#9<value>' of the property changed; SetText with that sets one. Texts and
+  // numbers are told when the user leaves the field or presses Enter. A number that is none is
+  // shown as wrong and not told.
+  OHS_CTRL_PROPERTIES  = 16;
+
+  // IOhsCanvas.Zoom
+  OHS_ZOOM_ALL         = 0; // everything there is
+  OHS_ZOOM_PAGE        = 1; // the page of the scene, or everything without one
+  OHS_ZOOM_SELECTION   = 2; // the selected items
+  OHS_ZOOM_IN          = 3;
+  OHS_ZOOM_OUT         = 4;
 
   // Colours of a drawing by role, which the host gives from its theme (level 3)
   OHS_ROLE_TEXT        = 'text';
@@ -207,6 +297,13 @@ const
   OHS_EVT_CHANGE       = 2;
   // The window of a panel was closed by the user (window: locations); aControl is nil
   OHS_EVT_CLOSE        = 3;
+  // Events of a canvas (level 4); GetText of the control tells the rest
+  OHS_EVT_MOUSE        = 4; // a button down or up, a move while one is down, another item hovered
+  OHS_EVT_KEY          = 5; // a key down while the canvas has the focus
+  OHS_EVT_WHEEL        = 6; // the wheel was turned; the canvas has zoomed already
+  OHS_EVT_DBLCLICK     = 7;
+  OHS_EVT_CONTEXT      = 8; // the right button: IOhsCanvas.ShowMenu during the event shows a menu
+  OHS_EVT_MENU         = 9; // an item of that menu was picked
 
   // IOhsHost.ShowMessage
   OHS_MSG_INFO         = 0;
@@ -227,6 +324,9 @@ const
   OHS_EVENT_PROJECT_OPENED    = 'project.opened';    // another document: new, opened
   OHS_EVENT_PROJECT_CHANGED   = 'project.changed';   // its data changed (also by undo)
   OHS_EVENT_PROJECT_SCHEDULED = 'project.scheduled'; // it was scheduled again
+  // In a batch run (level 4), when the host has done its own work and before it saves: a plugin does
+  // what its options ask for, and says with IOhsBatchReport what went wrong
+  OHS_EVENT_BATCH = 'batch.run';
 
   // Common context keys
   OHS_CTX_LOCATION     = 'location';   // where the command was run from
@@ -234,6 +334,11 @@ const
   OHS_CTX_ROW          = 'row';        // a grid row index
   OHS_CTX_ACTIVITY_CODE = 'activity.code';
   OHS_CTX_ACTIVITY_NAME = 'activity.name';
+  // Every selected activity (level 4): how many, and their codes and unique ids apart by #10.
+  // The ids only of a host whose activities have them.
+  OHS_CTX_SELECTION_COUNT = 'selection.count';
+  OHS_CTX_SELECTION_CODES = 'selection.codes';
+  OHS_CTX_SELECTION_UIDS  = 'selection.uids';
   OHS_CTX_DATA_VERSION = 'data.version'; // IOhsDataAccess.GetDataVersion at the event
 
   // Kinds of values: of the fields of a record set, and of a field a plugin adds.
@@ -247,6 +352,13 @@ const
 
   // Options of a key of IOhsStore (IOhsDataWrite.SetKeyOptions), a set of flags
   OHS_KEY_PROGRESS     = 1; // progress: not kept when the document is the template of a new one
+
+  // Formats of IOhsClipboard (level 4)
+  OHS_CLIP_TEXT        = 'text/plain';     // UTF-8
+  OHS_CLIP_SVG         = 'image/svg+xml';  // UTF-8
+  OHS_CLIP_PNG         = 'image/png';      // a Windows host adds a bitmap for older programs
+  OHS_CLIP_EMF         = 'image/emf';      // Windows only
+  OHS_CLIP_PDF         = 'application/pdf';
 
   // The periods of a series (IOhsSeriesProvider.GetSeries), as the chart is zoomed
   OHS_PERIOD_DAY       = 0;
@@ -503,6 +615,16 @@ type
     function Page(aIndex: Integer; aWidthMm, aHeightMm: Double): POhsChar; stdcall;
   end;
 
+  { A print source may support this as well (level 4): then its pages are scenes (see Canvases)
+    instead of display lists, each on paper of its own size and with nothing of the host around
+    it: no title block, no margins and no footer. PageCount is asked with 0 by 0, and Page with
+    the size given here. The "page" of the scene is the paper, or 0, 0 to the size without one. }
+  IOhsScenePages = interface
+    ['{83D50A6E-1F47-4C29-B8E3-5A9D7C20F164}']
+    // False when there is no such page
+    function PageSize(aIndex: Integer; out aWidthMm, aHeightMm: Double): LongBool; stdcall;
+  end;
+
   { Printing through the host (level 3): its print preview, with its paper, page setup and
     title block, and its PDF. Supported by the IOhsHost of a host that prints. }
   IOhsPrint = interface
@@ -512,6 +634,28 @@ type
     // Writes aSource's pages as PDF to aFileName on the host's paper: '' when written,
     // otherwise why not
     function ExportPdf(aTitle: POhsChar; const aSource: IOhsPrintSource; aFileName: POhsChar): POhsChar; stdcall;
+  end;
+
+  { Pages that are scenes (IOhsScenePages) as pictures (level 4), drawn by the host as it prints
+    them. Supported by the IOhsHost of a host that can. }
+  IOhsPagePictures = interface
+    ['{B41D7A93-5E28-4C06-8F7B-D2A9361E0C54}']
+    // Writes page aPage (from 0) of aSource to aFileName, as OHS_CLIP_PNG of aDpi dots to the
+    // inch, its paper white or left out with aTransparent, or as OHS_CLIP_SVG: '' when written,
+    // otherwise why not
+    function ExportPicture(const aSource: IOhsPrintSource; aPage: Integer; aFormat: POhsChar; aDpi: Integer;
+      aTransparent: LongBool; aFileName: POhsChar): POhsChar; stdcall;
+    // Puts page aPage on the clipboard in the formats that other programs paste best: '' when
+    // done, otherwise why not
+    function CopyPage(const aSource: IOhsPrintSource; aPage: Integer): POhsChar; stdcall;
+  end;
+
+  { What goes wrong in a batch run (level 4): the host puts it in its report, and ends with an exit
+    code that says so. Supported by the IOhsHost of a host with batch runs. }
+  IOhsBatchReport = interface
+    ['{E7C05B26-91D4-4F3A-A6B8-3D1F7A52C90E}']
+    // What went wrong, where, why, and how to put it right; '' for what there is nothing to say about
+    procedure Problem(aWhat, aWhere, aWhy, aFix: POhsChar); stdcall;
   end;
 
   { Preferences of a plugin: values it keeps for the user apart from any document,
@@ -524,6 +668,55 @@ type
     // Sets aKey to the JSON text aJson, '' to remove it. False when the host refuses,
     // such as for text that is not JSON.
     function SetPreference(aKey, aJson: POhsChar): LongBool; stdcall;
+  end;
+
+  { What a plugin puts on the clipboard: the same thing in one or more formats, best first. }
+  IOhsClipboardData = interface
+    ['{C07E4B92-6D13-4F58-A9C4-28F1B6E3D075}']
+    function GetFormatCount: Integer; stdcall;
+    function GetFormat(aIndex: Integer): POhsChar; stdcall; // OHS_CLIP_*
+    // The bytes of a format, owned by the object
+    function GetData(aIndex: Integer; out aData: Pointer; out aSize: Integer): LongBool; stdcall;
+  end;
+
+  { The clipboard (level 4). Supported by the IOhsHost of every host at that level. }
+  IOhsClipboard = interface
+    ['{19B6F3D8-72AE-4D05-8C61-E45A0D9B2F73}']
+    // Replaces what is on the clipboard by aData: '' when done, otherwise why not. Formats the
+    // host or its system does not know are left out; with none left nothing changes.
+    function PutClipboard(const aData: IOhsClipboardData): POhsChar; stdcall;
+  end;
+
+  { A canvas (level 4), supported by a control of OHS_CTRL_CANVAS. Ids are those of the items of
+    the scene; positions are in drawing units, y going up. }
+  IOhsCanvas = interface
+    ['{5E2F8C41-A6D7-4B30-9F18-7C3D0E6B5A29}']
+    // A scene or changes to it, as SetItems: '' when shown, otherwise what is wrong with it,
+    // and then nothing changed
+    function SetScene(aScene: POhsChar): POhsChar; stdcall;
+    // The items drawn as selected, apart by #10; '' for none. Ids that are not there are left out.
+    procedure Select(aIds: POhsChar); stdcall;
+    function GetSelected: POhsChar; stdcall;
+    // Moves the view when the item is not wholly in it
+    procedure ScrollTo(aId: POhsChar); stdcall;
+    procedure Zoom(aWhat: Integer); stdcall; // OHS_ZOOM_*
+    procedure GetView(out aLeft, aBottom, aWidth, aHeight: Double); stdcall;
+    // At least this much in view
+    procedure SetView(aLeft, aBottom, aWidth, aHeight: Double); stdcall;
+    // A CSS name, such as 'crosshair'; '' for the canvas's own
+    procedure SetCursor(aName: POhsChar); stdcall;
+    // Marks over the scene, which stay until the next call; '' for none. A line each, fields
+    // apart by #9 (ohs.plugin.scene writes them):
+    //   guide <h|v> <y or x>              a line across the view
+    //   snap <x> <y>                      a mark at a point
+    //   band <x1> <y1> <x2> <y2>          a rubber band
+    //   text <x> <y> <text>               such as the date under the mouse
+    procedure SetOverlay(aOverlay: POhsChar); stdcall;
+    // During OHS_EVT_CONTEXT: a menu at the mouse, a line per item, its id and caption apart by
+    // #9, and after another #9 'checked', 'disabled' or both apart by a space; '-' is a divider
+    procedure ShowMenu(aItems: POhsChar); stdcall;
+    // What the last event was, as GetText
+    function GetEvent: POhsChar; stdcall;
   end;
 
   { The host's dialogs for a plugin. Supported by the IOhsHost of a host that has them. }

@@ -78,6 +78,25 @@ const
     '.ohs-window > .ohs-table { flex-basis: 0; flex-grow: 2; flex-shrink: 1; }'+LineEnding+
     '.ohs-window > .ohs-drawing { flex-grow: 3; flex-shrink: 1; min-height: 200px; }'+LineEnding+
     '.ohs-window > .ohs-list { flex-shrink: 1; }'+LineEnding+
+    // A canvas, a tree and a list of properties take the room there is, also side by side in a row of a window.
+    '.ohs-canvas { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; min-height: 160px; min-width: 200px; overflow: hidden; border: 1px solid #c8c8c8; }'+LineEnding+
+    '.ohs-window > .ohs-canvas, .ohs-tab > .ohs-canvas { flex-grow: 5; flex-shrink: 1; flex-basis: 0; }'+LineEnding+
+    '.ohs-tree { flex-grow: 1; flex-shrink: 1; min-height: 100px; min-width: 120px; overflow: auto; border: 1px solid #c8c8c8; }'+LineEnding+
+    '.ohs-properties { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; min-height: 100px; min-width: 220px; overflow-x: hidden; overflow-y: auto; border: 1px solid #c8c8c8; padding: 4px; gap: 2px; }'+LineEnding+
+    '.ohs-window > .ohs-tree, .ohs-window > .ohs-properties { flex-shrink: 1; flex-basis: 0; }'+LineEnding+
+    '.ohs-property-group { font-weight: bold; flex-shrink: 0; padding: 4px 0 2px 0; }'+LineEnding+
+    '.ohs-property-row { display: flex; flex-direction: row; align-items: center; gap: 4px; flex-shrink: 0; min-height: 24px; }'+LineEnding+
+    '.ohs-property-caption { width: 40%; flex-shrink: 0; overflow: hidden; white-space: nowrap; }'+LineEnding+
+    '.ohs-property-field { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 60px; }'+LineEnding+
+    '.ohs-property-wrong { border-color: #c0392b; }'+LineEnding+
+    '.ohs-colour { display: flex; flex-direction: row; align-items: center; gap: 4px; }'+LineEnding+
+    '.ohs-colour-swatch { width: 20px; height: 16px; flex-shrink: 0; border: 1px solid #8a8a8a; }'+LineEnding+
+    // Beside a canvas: the room they need, and the canvas what is left
+    '.ohs-tall-row > .ohs-canvas { flex-grow: 1000; flex-shrink: 1; flex-basis: 0; }'+LineEnding+
+    '.ohs-tall-row > .ohs-tree { flex-grow: 1; flex-shrink: 1; flex-basis: auto; width: 200px; }'+LineEnding+
+    '.ohs-tall-row > .ohs-properties { flex-grow: 1; flex-shrink: 0; flex-basis: auto; width: 240px; }'+LineEnding+
+    // A row of a window with a canvas, a tree or a list of properties in it gives them the height there is.
+    '.ohs-window > .ohs-tall-row, .ohs-tab > .ohs-tall-row { flex-grow: 5; flex-shrink: 1; flex-basis: 0; min-height: 160px; align-items: stretch; }'+LineEnding+
     '.ohs-window > .ohs-memo { flex-shrink: 1; }'+LineEnding+
     '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
     '.ohs-panel-row > .ohs-panel-group:only-child { flex-grow: 0; flex-basis: auto; align-self: flex-start; }'+LineEnding+

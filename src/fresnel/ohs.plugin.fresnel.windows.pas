@@ -8,7 +8,10 @@
   with the window's title as the panel's caption, and adds controls as to any panel.
   The window is a Fresnel dialog form over the host's window. The plugin closes it by
   removing the panel (IOhsUI.Remove with the handle AddPanel gave). When the user
-  closes it, the plugin hears OHS_EVT_CLOSE (without a control) and the panel goes. }
+  closes it, the plugin hears OHS_EVT_CLOSE (without a control) and the panel goes.
+
+  The host's window waits until a window closes. With ',free' behind the size
+  ('window:1100x700,free') both can be used, such as a drawing beside a table. }
 unit ohs.plugin.fresnel.windows;
 
 {$mode Delphi}{$H+}
@@ -31,7 +34,7 @@ type
   // Where a window of aWidth by aHeight goes; the adapter centres it on the parent without one.
   TOhsWindowBoundsEvent = function(aParent: TFresnelViewport; aWidth, aHeight: Integer): TFresnelRect of object;
 
-  { The windows of plugin panels; 'window:[<width>x<height>]'. }
+  { The windows of plugin panels; 'window:[<width>x<height>][,free]'. }
   TOhsWindowAdapter = class(TOhsFresnelAdapter)
   private
     FParent: TFresnelViewport;
@@ -61,6 +64,8 @@ type
 
 // The size in a location such as 'window:600x400'; the defaults for none.
 procedure OhsWindowSize(const aLocation: TOhsLocation; out aWidth, aHeight: Integer);
+// Whether the host's window can be used while this one is open: 'window:600x400,free'.
+function OhsWindowFree(const aLocation: TOhsLocation): Boolean;
 
 implementation
 
@@ -83,6 +88,9 @@ begin
   aWidth:=cOhsWindowWidth;
   aHeight:=cOhsWindowHeight;
   lText:=LowerCase(aLocation.Target);
+  x:=Pos(',',lText);
+  if x>0 then
+    lText:=Copy(lText,1,x-1);
   x:=Pos('x',lText);
   if x=0 then
     Exit;
@@ -92,6 +100,11 @@ begin
     aWidth:=cOhsWindowWidth;
   if (aHeight<120) or (aHeight>4000) then
     aHeight:=cOhsWindowHeight;
+end;
+
+function OhsWindowFree(const aLocation: TOhsLocation): Boolean;
+begin
+  Result:=Pos(',free,',LowerCase(StringReplace(aLocation.Target,' ','',[rfReplaceAll]))+',')>0;
 end;
 
 { TOhsWindowAdapter }
@@ -174,6 +187,9 @@ begin
   aItem.Element:=lWindow.Content;
   aItem.Data:=lWindow;
   lWindow.Form.Open(FParent,lWindow.Content);
+  // It stays above the host's window, which no longer waits for it.
+  if OhsWindowFree(aItem.Location) then
+    lWindow.Form.UnregisterModal(lWindow.Form);
   Result:=lWindow.Panel;
 end;
 
