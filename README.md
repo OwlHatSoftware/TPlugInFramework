@@ -62,7 +62,7 @@ registering adapters.
 | `toolbar:<id>` | `TOhsToolBarAdapter` | A `TButton` (or separator) in a container `TDiv` |
 | `menu:<id>` | `TOhsMenuAdapter` | A `TMenuItem` under a menu item, such as the `Items` of a `TPopupMenu` |
 | `panel:<id>` | `TOhsPanelAdapter` | A `TGroupBox` of controls in a container |
-| `window:[<w>x<h>]` | `TOhsWindowAdapter` | A panel in a window of its own (a Fresnel dialog form); `OHS_EVT_CLOSE` when the user closes it |
+| `window:[<w>x<h>][,free]` | `TOhsWindowAdapter` | A panel in a window of its own (a Fresnel dialog form); `OHS_EVT_CLOSE` when the user closes it. The host waits until it closes, unless `,free` is given (level 4) |
 | `tab:<id>` | `TOhsTabAdapter` | A panel on a page of its own of a `TPageControl`, named by its caption |
 | `grid:<id>` | `TOhsMultiGridAdapter` | A column on a `TohsMultiGrid` |
 | `gantt:<id>` | `TOhsGanttAdapter` | A column on the table of a `TohsGanttChart` |
@@ -286,6 +286,9 @@ Problem := OhsStr(FCanvas.SetScene(POhsChar(UTF8String(Scene.AsText))));
 ```
 
 - A wrong scene changes nothing, and `SetScene` says what is wrong with it.
+- A style takes a pattern for its line: `'1110'` dashes, `'10'` dots, `'111010'` both.
+- `LastItem` is what the item ended last says. Keep it: when it says the same the next time, `DropLastItem` leaves it
+  out, so only what changed is sent.
 - Events: `OHS_EVT_MOUSE`, `_KEY`, `_WHEEL`, `_DBLCLICK`, `_CONTEXT` (call `ShowMenu` during it) and `_MENU`;
   `OhsParseCanvasEvent(OhsStr(Control.GetText))` reads one.
 - `Select` marks items and shows their grips, `SetOverlay` draws guides, snap marks, a rubber band and a text over

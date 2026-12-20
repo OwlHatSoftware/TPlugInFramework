@@ -44,6 +44,8 @@ type
     FUsed: Integer;
     FShapes: Integer;   // of the item being written
     FInItem: Boolean;
+    FBefore: Integer;   // FUsed before the last item, its comma included
+    FStart: Integer;    // FUsed where that item starts
     procedure Put(const aText: string);
     procedure PutPoints(const aPoints: array of TOhsPoint);
     procedure AddStyle(const aId, aPen: string; aWeightMm: Double; const aPattern, aBrush: string);
@@ -52,8 +54,9 @@ type
     constructor Create(aWhole: Boolean);
     // From the back to the front
     procedure Layer(const aId: string; aLocked: Boolean = False; aHidden: Boolean = False);
-    // Colours as #RRGGBB; aFill '' for none. aPattern: of '1' and '0', such as '1110' for dashes.
-    // aPen is also the colour of text.
+    // Colours as #RRGGBB, or #AARRGGBB with the opacity first; aFill '' for none. aPattern: '' for
+    // an unbroken line, '10' dots, '1110' dashes, '111010' dashes and dots, '11101010' a dash and two
+    // dots; any other is the nearest of these. aPen is also the colour of text.
     procedure Style(const aId, aPen: string; aWeightMm: Double = 0; const aFill: string = '';
       const aPattern: string = '');
     procedure GradientStyle(const aId, aPen: string; aWeightMm: Double; const aFill, aFill2: string;
@@ -67,6 +70,10 @@ type
     procedure Pan(aLeftButton: Boolean);
     procedure BeginItem(const aId, aLayer: string; aZ: Integer = 0; const aGrips: string = '');
     procedure EndItem;
+    // What the item ended last says: an item that says the same as before need not be sent again...
+    function LastItem: string;
+    // ... and is taken out of the scene by this. Its styles stay.
+    procedure DropLastItem;
     procedure Remove(const aId: string);
     // Shapes of the item begun
     procedure Rect(const aStyle: string; aLeft, aBottom, aWidth, aHeight: Double);
@@ -270,6 +277,27 @@ begin
   FLayers:=FLayers+'{"id":'+OhsJsonText(aId)+',"locked":'+BoolText(aLocked)+',"hidden":'+BoolText(aHidden)+'}';
 end;
 
+// The pen of OHSCADSys for a pattern: its own patterns draw an unbroken line
+function PenStyleOf(const aPattern: string): string;
+var
+  i, lRuns: Integer;
+begin
+  lRuns:=0;
+  for i:=1 to Length(aPattern) do
+    if (aPattern[i]='1') and ((i=1) or (aPattern[i-1]<>'1')) then
+      Inc(lRuns);
+  if (lRuns=0) or (Pos('0',aPattern)=0) then
+    Result:='solid'
+  else if lRuns>2 then
+    Result:='dashDotDot'
+  else if lRuns=2 then
+    Result:='dashDot'
+  else if Pos('11',aPattern)>0 then
+    Result:='dash'
+  else
+    Result:='dot';
+end;
+
 procedure TOhsSceneBuilder.AddStyle(const aId, aPen: string; aWeightMm: Double; const aPattern, aBrush: string);
 var
   lPen: string;
@@ -277,13 +305,10 @@ begin
   if aPen='' then
     lPen:='{"color":"#FF000000","style":"clear"}'
   else
-    lPen:='{"color":'+ColourText(aPen)+',"width":1,"style":"solid","weightMM":'+OhsDrawNumber(aWeightMm)+'}';
+    lPen:='{"color":'+ColourText(aPen)+',"width":1,"style":"'+PenStyleOf(aPattern)+'","weightMM":'+OhsDrawNumber(aWeightMm)+'}';
   if FStyles<>'' then
     FStyles:=FStyles+',';
-  FStyles:=FStyles+OhsJsonText(aId)+':{"pen":'+lPen+',"brush":'+aBrush;
-  if aPattern<>'' then
-    FStyles:=FStyles+',"pattern":'+OhsJsonText(aPattern);
-  FStyles:=FStyles+'}';
+  FStyles:=FStyles+OhsJsonText(aId)+':{"pen":'+lPen+',"brush":'+aBrush+'}';
 end;
 
 procedure TOhsSceneBuilder.Style(const aId, aPen: string; aWeightMm: Double; const aFill, aPattern: string);
@@ -331,8 +356,10 @@ procedure TOhsSceneBuilder.BeginItem(const aId, aLayer: string; aZ: Integer; con
 begin
   if FInItem then
     EndItem;
+  FBefore:=FUsed;
   if FUsed>0 then
     Put(',');
+  FStart:=FUsed;
   Put('{"id":'+OhsJsonText(aId)+',"layer":'+OhsJsonText(aLayer)+',"z":'+IntToStr(aZ)+',"grips":'+OhsJsonText(aGrips)
     +',"shapes":[');
   FShapes:=0;
@@ -343,6 +370,18 @@ procedure TOhsSceneBuilder.EndItem;
 begin
   if FInItem then
     Put(']}');
+  FInItem:=False;
+end;
+
+function TOhsSceneBuilder.LastItem: string;
+begin
+  Result:=Copy(FItems,FStart+1,FUsed-FStart);
+end;
+
+procedure TOhsSceneBuilder.DropLastItem;
+begin
+  FUsed:=FBefore;
+  FStart:=FBefore;
   FInItem:=False;
 end;
 

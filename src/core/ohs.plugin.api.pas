@@ -34,7 +34,9 @@
     gantt:<id>                  a column on the table of an ohsGantt chart, or a series
                                 under its bars (IOhsSeries)
     window:[<width>x<height>]   a panel in a window of its own, such as window:600x400;
-                                Remove closes it, and OHS_EVT_CLOSE says the user did
+                                Remove closes it, and OHS_EVT_CLOSE says the user did.
+                                The host waits until it closes; not with ',free' behind
+                                the size (level 4)
     tab:<id>                    a panel on a page of its own of a host's tabs <id>,
                                 the page named by the panel's caption
 

@@ -1077,6 +1077,9 @@ begin
     lScene.Layer('grid',True);
     lScene.Layer('content');
     lScene.Style('bar','#1F3864',0.18,'#8FB4E3','1110');
+    lScene.Style('dots','#80808080',0,'','10');
+    lScene.Style('dashdot','#808080',0,'','111010');
+    lScene.Style('plain','#808080');
     lScene.GradientStyle('fade','',0,'#FFFFFF','#D6E4F5');
     lScene.Page(0,-297,420,297);
     lScene.Rulers(True);
@@ -1098,6 +1101,11 @@ begin
     Check(lRoot.Objects['styles'].Objects['bar'].Objects['brush'].Strings['color']='#FF8FB4E3','a style''s fill');
     Check(lRoot.Objects['styles'].Objects['bar'].Objects['pen'].Integers['width']=1,'and its line');
     Check(lRoot.Objects['styles'].Objects['fade'].Objects['pen'].Strings['style']='clear','a style without a line');
+    Check((lRoot.Objects['styles'].Objects['bar'].Objects['pen'].Strings['style']='dash')
+      and (lRoot.Objects['styles'].Objects['dots'].Objects['pen'].Strings['style']='dot')
+      and (lRoot.Objects['styles'].Objects['dashdot'].Objects['pen'].Strings['style']='dashDot')
+      and (lRoot.Objects['styles'].Objects['plain'].Objects['pen'].Strings['style']='solid'),'dashes and dots');
+    Check(lRoot.Objects['styles'].Objects['dots'].Objects['pen'].Strings['color']='#80808080','a line one sees through');
     Check((lRoot.Arrays['page'].Count=4) and (lRoot.Arrays['page'].Integers[1]=-297),'the page');
     Check((lRoot.Arrays['remove'].Count=1) and (lRoot.Arrays['items'].Count=2),'what goes and what comes');
     lItem:=lRoot.Arrays['items'].Objects[0];
@@ -1113,6 +1121,30 @@ begin
     Check((lShape.Strings['style']='bar') and (lShape.Strings['type']='TLine2D'),'a shape of OHSCADSys itself');
   finally
     lRoot.Free;
+  end;
+  // An item that says the same as before is left out
+  lScene:=TOhsSceneBuilder.Create(False);
+  try
+    Check(lScene.LastItem='','no item yet');
+    lScene.DropLastItem;
+    for i:=1 to 3 do
+    begin
+      lScene.BeginItem('i'+IntToStr(i),'content');
+      lScene.Rect('bar',i,0,1,1);
+      lScene.EndItem;
+      if i=2 then
+        lRead:=lScene.LastItem;
+      if i<>3 then
+        lScene.DropLastItem;
+    end;
+    lRoot:=GetJSON(lScene.AsText) as TJSONObject;
+    Check((lRoot.Arrays['items'].Count=1) and (lRoot.Arrays['items'].Objects[0].Strings['id']='i3'),'an item taken out');
+    lRoot.Free;
+    lRoot:=GetJSON(lRead) as TJSONObject;
+    Check(lRoot.Strings['id']='i2','what an item says');
+    lRoot.Free;
+  finally
+    lScene.Free;
   end;
   // A scene that outgrows the builder's first room
   lScene:=TOhsSceneBuilder.Create(False);
