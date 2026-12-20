@@ -147,6 +147,9 @@ type
   // The host writes them as PDF: '' when written, otherwise why not
   TOhsPrintPdfEvent = function(const aTitle: string; const aSource: IOhsPrintSource;
     const aFileName: string): string of object;
+  // The host puts a plugin's pictures on the clipboard: '' when done, otherwise why not
+  // (ohs.plugin.clipboard has one for Windows)
+  TOhsClipboardEvent = function(const aData: IOhsClipboardData): string of object;
 
   TOhsUIRegistry = class
   private
@@ -167,6 +170,7 @@ type
     FOnStopTimer: TOhsTimerStopEvent;
     FOnPrintPreview: TOhsPrintPreviewEvent;
     FOnPrintPdf: TOhsPrintPdfEvent;
+    FOnClipboard: TOhsClipboardEvent;
     function NewHandle: Integer;
     function GetTimerCount: Integer;
     function FindAdapter(const aLocation: TOhsLocation): TOhsUIAdapter;
@@ -247,12 +251,14 @@ type
     // Without them a plugin's IOhsPrint does nothing, and ExportPdf says the host cannot print
     property OnPrintPreview: TOhsPrintPreviewEvent read FOnPrintPreview write FOnPrintPreview;
     property OnPrintPdf: TOhsPrintPdfEvent read FOnPrintPdf write FOnPrintPdf;
+    // Without it a plugin hears that the host has no clipboard
+    property OnClipboard: TOhsClipboardEvent read FOnClipboard write FOnClipboard;
   end;
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
   TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite, IOhsSeries,
-    IOhsPreferences, IOhsDialogs, IOhsTimers, IOhsPrint)
+    IOhsPreferences, IOhsDialogs, IOhsTimers, IOhsPrint, IOhsClipboard)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
@@ -264,6 +270,7 @@ type
     FPreferenceValue: string;
     FDialogValue: string;
     FPrintResult: string;
+    FClipboardResult: string;
   public
     constructor Create(aRegistry: TOhsUIRegistry; const aName: string);
     procedure Detach;
@@ -317,6 +324,8 @@ type
     // IOhsPrint
     procedure Preview(aTitle: POhsChar; const aSource: IOhsPrintSource); stdcall;
     function ExportPdf(aTitle: POhsChar; const aSource: IOhsPrintSource; aFileName: POhsChar): POhsChar; stdcall;
+    // IOhsClipboard
+    function PutClipboard(const aData: IOhsClipboardData): POhsChar; stdcall;
     property Name: string read FName write FName;
     // The plugin's id: its preferences are kept by it; the name when not set
     property Id: string read FId write FId;
@@ -1503,6 +1512,24 @@ begin
         FPrintResult:=E.Message;
     end;
   Result:=POhsChar(FPrintResult);
+end;
+
+function TOhsPluginSite.PutClipboard(const aData: IOhsClipboardData): POhsChar; stdcall;
+begin
+  if FRegistry=nil then
+    FClipboardResult:='the plugin is unloaded'
+  else if aData=nil then
+    FClipboardResult:='there is nothing to copy'
+  else if not Assigned(FRegistry.OnClipboard) then
+    FClipboardResult:='the host has no clipboard'
+  else
+    try
+      FClipboardResult:=FRegistry.OnClipboard(aData);
+    except
+      on E: Exception do
+        FClipboardResult:=E.Message;
+    end;
+  Result:=POhsChar(FClipboardResult);
 end;
 
 function TOhsPluginSite.FileDialog(aSave: LongBool; aTitle, aFilter, aFileName: POhsChar): POhsChar; stdcall;

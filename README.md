@@ -12,6 +12,8 @@ Plugins in libraries (`.dll`, `.so`) for Free Pascal and Lazarus applications bu
 It hears about the selection, and every command it runs gets the context of the moment, such as the
 selected activity.
 
+It can also work in a **canvas** of its own in a window: see [A canvas to work in](#a-canvas-to-work-in-level-4).
+
 It builds with FPC 3.2.2 for Windows (i386-win32) and Linux (x86_64-linux); macOS is prepared but
 untested (see [Platforms](#platforms)). Fresnel, ohsRibbon, ohsMultiGrid and
 ohsGanttComponents are expected next to this repository, with the Fresnel changes those packages need.
@@ -256,9 +258,46 @@ AddField('activities', 'my_twice', 'Twice', OHS_VALUE_NUMBER, 60, TwiceText, Twi
 - `IOhsPreferences` keeps a plugin's preferences for the user, apart from any document (such as a choice
   made last time): `Preference` and `SetPreference` in the helpers, JSON text by key. The host keeps them by
   the plugin's id, answering through `OnGetPreference` and `OnSetPreference` of the registry.
+- `IOhsClipboard` puts data on the clipboard in the formats the plugin made: `PutClipboard` in the helpers with a
+  `TOhsClipboardData` (text, SVG, PNG, EMF, PDF). The host answers through the registry's `OnClipboard`;
+  `OhsPutClipboard` (ohs.plugin.clipboard) does it on Windows; elsewhere it answers that it cannot.
 - `IOhsDialogs` asks the user for a file to save to or to open: `FileDialog` in the helpers, '' when
   cancelled; the plugin reads or writes the file itself. The host answers through the registry's
   `OnFileDialog`; `TOhsFresnelFileDialogs.FileDialog` (ohs.plugin.fresnel.common) shows Fresnel's dialogs.
+
+## A canvas to work in (level 4)
+
+`OHS_CTRL_CANVAS` shows a scene the user works in: items with an id, each drawn with shapes, in millimetres with y
+going up. The host draws, zooms, pans and finds what is under the mouse; the plugin hears of the mouse and the keys
+with the id of the item, decides what a drag does, and sends the items that changed. `ohs.plugin.scene` writes
+scenes and reads events; the comment *Canvases* in `ohs.plugin.api` has the whole form.
+
+```pascal
+FControl := Panel.AddControl(OHS_CTRL_CANVAS, 'board', '');
+FCanvas := OhsCanvasOf(FControl);                  // nil on a host without a canvas
+Scene := TOhsSceneBuilder.Create(True);            // True: a whole scene, False: changes
+Scene.Layer('grid', True);                         // locked: seen, not picked
+Scene.Layer('content');
+Scene.Style('bar', '#1F3864', 0.18, '#8FB4E3');
+Scene.BeginItem('e1', 'content', 0, 'l r');        // two grips
+Scene.Rect('bar', 20, 20, 60, 8);
+Scene.EndItem;
+Problem := OhsStr(FCanvas.SetScene(POhsChar(UTF8String(Scene.AsText))));
+```
+
+- A wrong scene changes nothing, and `SetScene` says what is wrong with it.
+- Events: `OHS_EVT_MOUSE`, `_KEY`, `_WHEEL`, `_DBLCLICK`, `_CONTEXT` (call `ShowMenu` during it) and `_MENU`;
+  `OhsParseCanvasEvent(OhsStr(Control.GetText))` reads one.
+- `Select` marks items and shows their grips, `SetOverlay` draws guides, snap marks, a rubber band and a text over
+  the scene, and `Zoom`, `SetView` and `ScrollTo` move the view.
+- Other controls of level 4: `OHS_CTRL_COLOUR`, `OHS_CTRL_TREE` and `OHS_CTRL_PROPERTIES`, a list of properties
+  to edit (`ohs.plugin.properties` writes and reads it). In a row with a canvas, the canvas takes the room they leave.
+- A print source made with `TOhsScenePages` gives its pages as scenes, each on paper of its own size, without
+  anything of the host around it.
+
+The framework has no drawing engine of its own for this. A host sets `OhsCanvasClass`
+(ohs.plugin.fresnel.canvas) to its own descendant of `TOhsCanvasView`; without one, `AddControl` gives nil. It may
+set `OhsColourClass` too, for a colour picker instead of a plain field.
 
 ## Demo
 

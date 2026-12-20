@@ -205,6 +205,32 @@ type
     function Page(aIndex: Integer; aWidthMm, aHeightMm: Double): POhsChar; stdcall;
   end;
 
+  // The paper of page aIndex in millimetres (IOhsScenePages)
+  TOhsPageSizeEvent = procedure(aIndex: Integer; out aWidthMm, aHeightMm: Double) of object;
+
+  { Pages to print as scenes, each on its own paper, as three methods (IOhsScenePages). }
+  TOhsScenePages = class(TOhsPrintPages, IOhsScenePages)
+  private
+    FOnSize: TOhsPageSizeEvent;
+  public
+    constructor Create(aOnCount: TOhsPageCountEvent; aOnPage: TOhsPageEvent; aOnSize: TOhsPageSizeEvent);
+    function PageSize(aIndex: Integer; out aWidthMm, aHeightMm: Double): LongBool; stdcall;
+  end;
+
+  { What to put on the clipboard: Add a format after another, best first (IOhsClipboardData). }
+  TOhsClipboardData = class(TInterfacedObject, IOhsClipboardData)
+  private
+    FFormats: array of string;
+    FData: array of TOhsBytes;
+  public
+    // aFormat: OHS_CLIP_*
+    procedure Add(const aFormat: string; const aData: array of Byte);
+    procedure AddText(const aFormat, aText: string);
+    function GetFormatCount: Integer; stdcall;
+    function GetFormat(aIndex: Integer): POhsChar; stdcall;
+    function GetData(aIndex: Integer; out aData: Pointer; out aSize: Integer): LongBool; stdcall;
+  end;
+
   TOhsPlugin = class(TInterfacedObject, IOhsPlugin)
   private
     FTimers: array of Integer;
@@ -281,6 +307,8 @@ type
     function PrintPreview(const aTitle: string; const aSource: IOhsPrintSource): Boolean;
     // aSource's pages as PDF on the host's paper: '' when written, otherwise why not
     function ExportPdf(const aTitle: string; const aSource: IOhsPrintSource; const aFileName: string): string;
+    // Puts aData on the clipboard (IOhsClipboard): '' when done, otherwise why not
+    function PutClipboard(const aData: IOhsClipboardData): string;
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -290,6 +318,8 @@ type
 
 function OhsLoadFileBytes(const aFileName: string): TOhsBytes;
 function OhsBytesOf(const aData: array of Byte): TOhsBytes;
+// The canvas of a control of OHS_CTRL_CANVAS; nil when it is none
+function OhsCanvasOf(const aControl: IOhsControl): IOhsCanvas;
 
 // Tells the host about the exception being handled, through IOhsHost.Log (OHS_LOG_EXCEPTION),
 // with aWhere and the plugin's call stack: call it in an except block. The helpers below do so
@@ -1067,6 +1097,92 @@ begin
   if (FHost=nil) or not Supports(FHost,IOhsPrint,lPrint) then
     Exit('the host cannot print');
   Result:=OhsStr(lPrint.ExportPdf(POhsChar(UTF8String(aTitle)),aSource,POhsChar(UTF8String(aFileName))));
+end;
+
+function TOhsPlugin.PutClipboard(const aData: IOhsClipboardData): string;
+var
+  lClipboard: IOhsClipboard;
+begin
+  lClipboard:=nil;
+  if (FHost=nil) or not Supports(FHost,IOhsClipboard,lClipboard) then
+    Exit('the host has no clipboard');
+  Result:=OhsStr(lClipboard.PutClipboard(aData));
+end;
+
+function OhsCanvasOf(const aControl: IOhsControl): IOhsCanvas;
+begin
+  Result:=nil;
+  if aControl<>nil then
+    Supports(aControl,IOhsCanvas,Result);
+end;
+
+{ TOhsScenePages }
+
+constructor TOhsScenePages.Create(aOnCount: TOhsPageCountEvent; aOnPage: TOhsPageEvent; aOnSize: TOhsPageSizeEvent);
+begin
+  inherited Create(aOnCount,aOnPage);
+  FOnSize:=aOnSize;
+end;
+
+function TOhsScenePages.PageSize(aIndex: Integer; out aWidthMm, aHeightMm: Double): LongBool; stdcall;
+begin
+  aWidthMm:=0;
+  aHeightMm:=0;
+  try
+    if Assigned(FOnSize) then
+      FOnSize(aIndex,aWidthMm,aHeightMm);
+  except
+    aWidthMm:=0;
+  end;
+  Result:=(aWidthMm>0) and (aHeightMm>0);
+end;
+
+{ TOhsClipboardData }
+
+procedure TOhsClipboardData.Add(const aFormat: string; const aData: array of Byte);
+begin
+  SetLength(FFormats,Length(FFormats)+1);
+  SetLength(FData,Length(FFormats));
+  FFormats[High(FFormats)]:=aFormat;
+  FData[High(FData)]:=OhsBytesOf(aData);
+end;
+
+procedure TOhsClipboardData.AddText(const aFormat, aText: string);
+var
+  lText: UTF8String;
+  lBytes: TOhsBytes;
+begin
+  lText:=UTF8String(aText);
+  lBytes:=nil;
+  SetLength(lBytes,Length(lText));
+  if lText<>'' then
+    Move(lText[1],lBytes[0],Length(lText));
+  Add(aFormat,lBytes);
+end;
+
+function TOhsClipboardData.GetFormatCount: Integer; stdcall;
+begin
+  Result:=Length(FFormats);
+end;
+
+function TOhsClipboardData.GetFormat(aIndex: Integer): POhsChar; stdcall;
+begin
+  if (aIndex<0) or (aIndex>High(FFormats)) then
+    Result:=nil
+  else
+    Result:=POhsChar(FFormats[aIndex]);
+end;
+
+function TOhsClipboardData.GetData(aIndex: Integer; out aData: Pointer; out aSize: Integer): LongBool; stdcall;
+begin
+  aData:=nil;
+  aSize:=0;
+  Result:=(aIndex>=0) and (aIndex<=High(FData)) and (FData[aIndex]<>nil);
+  if Result then
+  begin
+    aData:=@FData[aIndex][0];
+    aSize:=Length(FData[aIndex]);
+  end;
 end;
 
 { TOhsPrintPages }

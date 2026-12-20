@@ -13,10 +13,11 @@ program testframework;
 
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
-  Classes, SysUtils,
+  Classes, SysUtils, fpjson, jsonparser, FPImage, FPWritePNG,
   ohsmultigrid.data, ohsmultigrid.grid,
   ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.data, ohs.plugin.registry, ohs.plugin.manager,
-  ohs.plugin.drawing, ohs.plugin.fresnel.multigrid;
+  ohs.plugin.drawing, ohs.plugin.scene, ohs.plugin.properties, ohs.plugin.clipboard,
+  ohs.plugin.fresnel.multigrid;
 
 var
   Failures: Integer = 0;
@@ -1057,6 +1058,246 @@ begin
   end;
 end;
 
+{ Scenes: the builder's JSON, read back; events, marks and menus written and read. }
+procedure TestScenes;
+var
+  lScene: TOhsSceneBuilder;
+  lRoot, lItem, lShape: TJSONObject;
+  lEvent: TOhsCanvasEvent;
+  lMarks: TOhsMarks;
+  lMenu: TOhsMenuLines;
+  lText, lRead: string;
+  i: Integer;
+begin
+  // Strings are UTF-8, as in a Fresnel program
+  SetMultiByteConversionCodePage(CP_UTF8);
+  lText:='Activit'#195#169' \\1'#10'two';
+  lScene:=TOhsSceneBuilder.Create(True);
+  try
+    lScene.Layer('grid',True);
+    lScene.Layer('content');
+    lScene.Style('bar','#1F3864',0.18,'#8FB4E3','1110');
+    lScene.GradientStyle('fade','',0,'#FFFFFF','#D6E4F5');
+    lScene.Page(0,-297,420,297);
+    lScene.Rulers(True);
+    lScene.Pan(False);
+    lScene.BeginItem('e "1"','content',5,'l r');
+    lScene.Rect('bar',0.5,-6,40,6);
+    lScene.Text('bar',0,-6,40,6,2.4,lText,odaCenter,True);
+    lScene.BeginItem('e2','content');
+    lScene.Shape('bar','{"type":"TLine2D","points":[[0,0],[1,1]]}');
+    lScene.Remove('e7');
+    lRoot:=GetJSON(lScene.AsText) as TJSONObject;
+  finally
+    lScene.Free;
+  end;
+  try
+    Check(lRoot.Booleans['whole'] and lRoot.Booleans['rulers'] and not lRoot.Booleans['pan'],'a scene''s settings');
+    Check(lRoot.Arrays['layers'].Objects[0].Booleans['locked'] and not lRoot.Arrays['layers'].Objects[1].Booleans['locked'],
+      'its layers');
+    Check(lRoot.Objects['styles'].Objects['bar'].Objects['brush'].Strings['color']='#FF8FB4E3','a style''s fill');
+    Check(lRoot.Objects['styles'].Objects['bar'].Objects['pen'].Integers['width']=1,'and its line');
+    Check(lRoot.Objects['styles'].Objects['fade'].Objects['pen'].Strings['style']='clear','a style without a line');
+    Check((lRoot.Arrays['page'].Count=4) and (lRoot.Arrays['page'].Integers[1]=-297),'the page');
+    Check((lRoot.Arrays['remove'].Count=1) and (lRoot.Arrays['items'].Count=2),'what goes and what comes');
+    lItem:=lRoot.Arrays['items'].Objects[0];
+    Check((lItem.Strings['id']='e "1"') and (lItem.Integers['z']=5) and (lItem.Strings['grips']='l r'),'an item');
+    lShape:=lItem.Arrays['shapes'].Objects[0];
+    Check((lShape.Strings['type']='TPolygon2D') and (lShape.Arrays['points'].Count=4)
+      and (lShape.Arrays['points'].Arrays[2].Floats[0]=40.5) and (lShape.Arrays['points'].Arrays[2].Floats[1]=0),'a rectangle');
+    lShape:=lItem.Arrays['shapes'].Objects[1];
+    lRead:=lShape.Strings['text'];
+    Check(lRead=lText,'a text with an accent, a backslash and a line end');
+    Check((lShape.Integers['clippingFlags']=$825) and (lShape.Objects['font'].Integers['weight']=700),'centred and bold');
+    lShape:=lRoot.Arrays['items'].Objects[1].Arrays['shapes'].Objects[0];
+    Check((lShape.Strings['style']='bar') and (lShape.Strings['type']='TLine2D'),'a shape of OHSCADSys itself');
+  finally
+    lRoot.Free;
+  end;
+  // A scene that outgrows the builder's first room
+  lScene:=TOhsSceneBuilder.Create(False);
+  try
+    for i:=1 to 2000 do
+    begin
+      lScene.BeginItem('i'+IntToStr(i),'content');
+      lScene.Rect('bar',i,0,1,1);
+    end;
+    lRoot:=GetJSON(lScene.AsText) as TJSONObject;
+    Check((lRoot.Arrays['items'].Count=2000) and not lRoot.Booleans['whole'],'two thousand changes');
+    lRoot.Free;
+  finally
+    lScene.Free;
+  end;
+  // Events
+  lEvent:=OhsParseCanvasEvent('');
+  Check(lEvent.Action=ocaNone,'no event');
+  lEvent.Action:=ocaMove;
+  lEvent.Item:='e1';
+  lEvent.Grip:='r';
+  lEvent.X:=12.5;
+  lEvent.Y:=-3;
+  lEvent.Button:='left';
+  lEvent.Keys:=[ockShift,ockAlt];
+  Check(OhsCanvasEventText(lEvent)='move'#9'e1'#9'r'#9'12.5'#9'-3'#9'left'#9'shift alt'#9,'an event as text');
+  lEvent:=OhsParseCanvasEvent(OhsCanvasEventText(lEvent));
+  Check((lEvent.Action=ocaMove) and (lEvent.Item='e1') and (lEvent.Grip='r') and (lEvent.X=12.5) and (lEvent.Y=-3)
+    and (lEvent.Button='left') and (lEvent.Keys=[ockShift,ockAlt]) and (lEvent.Value=''),'and back');
+  Check(OhsParseCanvasEvent('menu'#9#9#9'0'#9'0'#9#9#9'copy').Value='copy','an item of a menu');
+  // Marks
+  lMarks:=OhsParseMarks(OhsGuideMark(True,10)+OhsGuideMark(False,-2.5)+OhsSnapMark(1,2)+'nonsense'#10
+    +OhsBandMark(0,0,5,-5)+OhsTextMark(3,4,'12 May'));
+  Check(Length(lMarks)=5,'marks, without the line that is none');
+  Check((lMarks[0].Kind=omkGuideV) and (lMarks[0].X=10) and (lMarks[1].Kind=omkGuideH) and (lMarks[1].Y=-2.5),'guides');
+  Check((lMarks[3].Kind=omkBand) and (lMarks[3].Y2=-5) and (lMarks[4].Text='12 May'),'a rubber band and a text');
+  // Menus
+  lMenu:=OhsParseMenu(OhsMenuItem('cut','Cut',False)+OhsMenuDivider+OhsMenuItem('snap','Snap',True,True));
+  Check((Length(lMenu)=3) and not lMenu[0].Enabled and (lMenu[1].Caption='') and lMenu[2].Checked
+    and lMenu[2].Enabled,'a menu');
+end;
+
+procedure TestProperties;
+var
+  lWriter: TOhsPropertyWriter;
+  lItems: TOhsProperties;
+  lId, lValue: string;
+begin
+  lWriter:=TOhsPropertyWriter.Create;
+  try
+    lWriter.Group('Look');
+    lWriter.List('shape','Shape','Bar',['Bar','Milestone']);
+    lWriter.Colour('fill','Fill','#8FB4E3');
+    lWriter.Number('size','Size',2.5);
+    lWriter.Check('bold','Bold',True);
+    lWriter.Text('note','Note','one'#9'two'#10'three');
+    lWriter.Info('uid','Number','12');
+    lItems:=OhsParseProperties(lWriter.AsText+'what'#9'x'#10);
+  finally
+    lWriter.Free;
+  end;
+  Check(Length(lItems)=7,'properties, without the line that is none: '+IntToStr(Length(lItems)));
+  Check((lItems[0].Kind=opkGroup) and (lItems[0].Caption='Look'),'a group');
+  Check((lItems[1].Kind=opkList) and (Length(lItems[1].Choices)=2) and (lItems[1].Choices[1]='Milestone'),'a list');
+  Check((lItems[3].Value='2.5') and (lItems[4].Value='true') and (lItems[5].Value='one two three'),'values');
+  Check(OhsPropertyChange(OhsPropertyChangeText('fill','#000000'),lId,lValue) and (lId='fill') and (lValue='#000000'),
+    'a change');
+  Check(not OhsPropertyChange('fill',lId,lValue),'no change');
+end;
+
+type
+  // A host's clipboard that notes what came.
+  THostClipboard = class
+  public
+    Formats: string;
+    function Put(const aData: IOhsClipboardData): string;
+  end;
+
+  TCopyPlugin = class(TOhsPlugin)
+  public
+    procedure PageSize(aIndex: Integer; out aWidthMm, aHeightMm: Double);
+  protected
+    procedure DoInitialize; override;
+  end;
+
+procedure TCopyPlugin.DoInitialize;
+begin
+end;
+
+procedure TCopyPlugin.PageSize(aIndex: Integer; out aWidthMm, aHeightMm: Double);
+begin
+  aWidthMm:=0;
+  aHeightMm:=0;
+  if aIndex=0 then
+  begin
+    aWidthMm:=420;
+    aHeightMm:=297;
+  end;
+end;
+
+function THostClipboard.Put(const aData: IOhsClipboardData): string;
+var
+  i, lSize: Integer;
+  lData: Pointer;
+begin
+  Formats:='';
+  for i:=0 to aData.GetFormatCount-1 do
+    if aData.GetData(i,lData,lSize) then
+      Formats:=Formats+OhsStr(aData.GetFormat(i))+' '+IntToStr(lSize)+';';
+  Result:='';
+end;
+
+procedure TestClipboard;
+var
+  lRegistry: TOhsUIRegistry;
+  lManager: TOhsPluginManager;
+  lHost: THostClipboard;
+  lPlugin: TCopyPlugin;
+  lData: TOhsClipboardData;
+  lKept: IOhsClipboardData;
+  lSource: IOhsPrintSource;
+  lPages: IOhsScenePages;
+  lImage: TFPMemoryImage;
+  lWriter: TFPWriterPNG;
+  lStream: TMemoryStream;
+  lPng, lDib: TOhsBytes;
+  w, h: Double;
+begin
+  lRegistry:=TOhsUIRegistry.Create;
+  lManager:=TOhsPluginManager.Create(lRegistry);
+  lHost:=THostClipboard.Create;
+  try
+    lPlugin:=TCopyPlugin.Create('copy.plugin','Copy','1');
+    lManager.AddPlugin(lPlugin);
+    lData:=TOhsClipboardData.Create;
+    lKept:=lData;
+    lData.Add(OHS_CLIP_PNG,[1,2,3]);
+    lData.AddText(OHS_CLIP_SVG,'<svg/>');
+    Check(lPlugin.PutClipboard(lKept)='the host has no clipboard','a host without a clipboard');
+    lRegistry.OnClipboard:=lHost.Put;
+    Check(lPlugin.PutClipboard(nil)='there is nothing to copy','nothing to copy');
+    Check((lPlugin.PutClipboard(lKept)='') and (lHost.Formats='image/png 3;image/svg+xml 6;'),'copied: '+lHost.Formats);
+    // A print source with scenes, and one without
+    lSource:=TOhsScenePages.Create(nil,nil,lPlugin.PageSize);
+    Check(Supports(lSource,IOhsScenePages,lPages) and lPages.PageSize(0,w,h) and (w=420) and (h=297),'a page''s paper');
+    Check(not lPages.PageSize(1,w,h),'no second page');
+    lPages:=nil;
+    lSource:=TOhsPrintPages.Create(nil,nil);
+    Check(not Supports(lSource,IOhsScenePages),'a source of display lists has no scenes');
+    lSource:=nil;
+    // The bitmap that goes along with a PNG: over white, the bottom row first
+    lImage:=TFPMemoryImage.Create(3,2);
+    lStream:=TMemoryStream.Create;
+    lWriter:=TFPWriterPNG.Create;
+    lWriter.UseAlpha:=True;
+    try
+      lImage.Colors[0,0]:=colRed;
+      lImage.Colors[1,0]:=colTransparent;
+      lImage.Colors[0,1]:=colBlue;
+      lImage.SaveToStream(lStream,lWriter);
+      lPng:=nil;
+      SetLength(lPng,lStream.Size);
+      Move(lStream.Memory^,lPng[0],lStream.Size);
+    finally
+      lWriter.Free;
+      lStream.Free;
+      lImage.Free;
+    end;
+    lDib:=OhsDibOfPng(lPng);
+    Check(Length(lDib)=40+2*12,'a bitmap of 3 by 2: '+IntToStr(Length(lDib)));
+    if Length(lDib)=64 then
+    begin
+      Check((lDib[4]=3) and (lDib[8]=2) and (lDib[14]=24),'its size');
+      Check((lDib[40]=255) and (lDib[41]=0) and (lDib[42]=0),'blue at the bottom');
+      Check((lDib[52]=0) and (lDib[54]=255) and (lDib[55]=255) and (lDib[56]=255),'red, and white where nothing is');
+    end;
+    Check(OhsDibOfPng(OhsBytesOf([1,2,3]))=nil,'no bitmap of nonsense');
+  finally
+    lKept:=nil;
+    lManager.Free;
+    lRegistry.Free;
+    lHost.Free;
+  end;
+end;
+
 type
   { A plugin whose command and cells fail. }
   TFailingPlugin = class(TOhsPlugin)
@@ -1174,6 +1415,9 @@ begin
   TestTimersAndLevel;
   TestDrawing;
   TestPrint;
+  TestScenes;
+  TestProperties;
+  TestClipboard;
   TestRefusal;
   if ParamCount>0 then
     TestLibraries(ParamStr(1));

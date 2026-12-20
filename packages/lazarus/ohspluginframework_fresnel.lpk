@@ -37,6 +37,14 @@
         <Filename Value="..\..\src\fresnel\ohs.plugin.fresnel.drawing.pas"/>
         <UnitName Value="ohs.plugin.fresnel.drawing"/>
       </Item>
+      <Item>
+        <Filename Value="..\..\src\fresnel\ohs.plugin.fresnel.canvas.pas"/>
+        <UnitName Value="ohs.plugin.fresnel.canvas"/>
+      </Item>
+      <Item>
+        <Filename Value="..\..\src\fresnel\ohs.plugin.fresnel.properties.pas"/>
+        <UnitName Value="ohs.plugin.fresnel.properties"/>
+      </Item>
     </Files>
     <RequiredPkgs>
       <Item>

@@ -316,6 +316,9 @@ begin
   if (FChart=nil) or (FChart.Selected=nil) then
     Exit;
   aContext.SetValue('gantt',FId);
+  // The chart selects one activity at a time.
+  aContext.SetValue(OHS_CTX_SELECTION_COUNT,'1');
+  aContext.SetValue(OHS_CTX_SELECTION_CODES,FChart.Selected.Code);
   FillActivityContext(FChart.Selected,aContext);
 end;
 

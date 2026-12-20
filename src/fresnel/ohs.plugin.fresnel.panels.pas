@@ -22,7 +22,7 @@ uses
   Fresnel.Classes, Fresnel.DOM, Fresnel.Controls, Fresnel.Edit, Fresnel.Memo, Fresnel.Toggles,
   Fresnel.ComboBox, Fresnel.ListBox, Fresnel.ProgressBar, Fresnel.Events, FCL.Events,
   ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common,
-  ohs.plugin.fresnel.drawing;
+  ohs.plugin.fresnel.drawing, ohs.plugin.fresnel.canvas, ohs.plugin.fresnel.properties;
 
 const
   cOhsPanelClass = 'ohs-panel';
@@ -44,6 +44,9 @@ const
   cOhsLabelClass = 'ohs-label';
   cOhsChartClass = 'ohs-chart';
   cOhsDrawingClass = 'ohs-drawing';
+  cOhsCanvasElementClass = 'ohs-canvas';
+  // A row with a canvas, a tree or a list of properties in it, which takes the height there is.
+  cOhsTallRowClass = 'ohs-tall-row';
   cOhsProgressClass = 'ohs-progress';
   cOhsProgressBarClass = 'ohs-progress-bar';
   cOhsChartPeriodClass = 'ohs-chart-period';
@@ -83,6 +86,7 @@ type
     procedure Clicked(aEvent: TAbstractEvent);
     procedure Changed(Sender: TObject);
     procedure DrawingClicked(Sender: TObject; const aId: string);
+    procedure CanvasEvent(Sender: TObject; aEvent: Integer);
   public
     function GetId: POhsChar; stdcall;
     function GetKind: Integer; stdcall;
@@ -99,6 +103,27 @@ type
     function AsPanel: IOhsPanel; stdcall;
     property Element: TFresnelElement read FElement;
     destructor Destroy; override;
+  end;
+
+  { The control of a canvas, which is an IOhsCanvas as well. }
+  TOhsFresnelCanvas = class(TOhsFresnelControl, IOhsCanvas)
+  private
+    FResult: string;
+    FSelected: string;
+    FEvent: string;
+    function View: TOhsCanvasView;
+  public
+    function SetScene(aScene: POhsChar): POhsChar; stdcall;
+    procedure Select(aIds: POhsChar); stdcall;
+    function GetSelected: POhsChar; stdcall;
+    procedure ScrollTo(aId: POhsChar); stdcall;
+    procedure Zoom(aWhat: Integer); stdcall;
+    procedure GetView(out aLeft, aBottom, aWidth, aHeight: Double); stdcall;
+    procedure SetView(aLeft, aBottom, aWidth, aHeight: Double); stdcall;
+    procedure SetCursor(aName: POhsChar); stdcall;
+    procedure SetOverlay(aOverlay: POhsChar); stdcall;
+    procedure ShowMenu(aItems: POhsChar); stdcall;
+    function GetEvent: POhsChar; stdcall;
   end;
 
   { IOhsPanel over a container element. The panel a plugin gets is the top one;
@@ -203,6 +228,11 @@ end;
 procedure TOhsFresnelControl.DrawingClicked(Sender: TObject; const aId: string);
 begin
   Fire(OHS_EVT_CLICK);
+end;
+
+procedure TOhsFresnelControl.CanvasEvent(Sender: TObject; aEvent: Integer);
+begin
+  Fire(aEvent);
 end;
 
 destructor TOhsFresnelControl.Destroy;
@@ -414,6 +444,14 @@ begin
       FText:=FormatFloat('0.####',FProgressBar.Position,PointFormat)
     else if FElement is TOhsDrawingView then
       FText:=TOhsDrawingView(FElement).LastId
+    else if FElement is TOhsCanvasView then
+      FText:=TOhsCanvasView(FElement).EventText
+    else if FElement is TOhsColourView then
+      FText:=TOhsColourView(FElement).Colour
+    else if FElement is TOhsTreeView then
+      FText:=TOhsTreeView(FElement).PickedId
+    else if FElement is TOhsPropertyView then
+      FText:=TOhsPropertyView(FElement).LastChange
     else if FElement is TLabel then
       FText:=TLabel(FElement).Caption
     else if FElement is TTextButton then
@@ -483,6 +521,12 @@ begin
   try
     if FProgressBar<>nil then
       SetProgress(lText)
+    else if FElement is TOhsColourView then
+      TOhsColourView(FElement).Colour:=lText
+    else if FElement is TOhsTreeView then
+      TOhsTreeView(FElement).PickedId:=lText
+    else if FElement is TOhsPropertyView then
+      TOhsPropertyView(FElement).SetValue(lText)
     else if FElement is TLabel then
       TLabel(FElement).Caption:=lText
     else if FElement is TTextButton then
@@ -531,6 +575,8 @@ begin
   try
     if FElement is TComboBox then
       Result:=TComboBox(FElement).ItemIndex
+    else if FElement is TOhsTreeView then
+      Result:=TOhsTreeView(FElement).Line
     else if FElement is TListBox then
       Result:=TListBox(FElement).ItemIndex
     else if (FKind=OHS_CTRL_TABLE) and (FElement<>nil) then
@@ -544,6 +590,8 @@ begin
   try
     if FElement is TComboBox then
       TComboBox(FElement).ItemIndex:=aValue
+    else if FElement is TOhsTreeView then
+      TOhsTreeView(FElement).Line:=aValue
     else if FElement is TListBox then
       TListBox(FElement).ItemIndex:=aValue
     else if (FKind=OHS_CTRL_TABLE) and (FElement<>nil) then
@@ -577,6 +625,21 @@ begin
       TOhsDrawingView(FElement).SetDisplayList(OhsStr(aItems));
       Exit;
     end;
+    if FElement is TOhsCanvasView then
+    begin
+      TOhsCanvasView(FElement).SetScene(OhsStr(aItems));
+      Exit;
+    end;
+    if FElement is TOhsTreeView then
+    begin
+      TOhsTreeView(FElement).SetLines(OhsStr(aItems));
+      Exit;
+    end;
+    if FElement is TOhsPropertyView then
+    begin
+      TOhsPropertyView(FElement).SetProperties(OhsStr(aItems));
+      Exit;
+    end;
     lLines:=TStringList.Create;
     try
       lLines.LineBreak:=#10;
@@ -599,6 +662,8 @@ begin
   try
     if FElement is TCustomButton then
       TCustomButton(FElement).Enabled:=aValue
+    else if FElement is TOhsColourView then
+      TOhsColourView(FElement).FieldEnabled:=aValue
     else if FElement is TEdit then
       TEdit(FElement).Enabled:=aValue
     else if FElement is TMemo then
@@ -628,6 +693,128 @@ end;
 function TOhsFresnelControl.AsPanel: IOhsPanel; stdcall;
 begin
   Result:=FSubPanel;
+end;
+
+{ TOhsFresnelCanvas }
+
+// nil once the element is gone
+function TOhsFresnelCanvas.View: TOhsCanvasView;
+begin
+  if Element is TOhsCanvasView then
+    Result:=TOhsCanvasView(Element)
+  else
+    Result:=nil;
+end;
+
+function TOhsFresnelCanvas.SetScene(aScene: POhsChar): POhsChar; stdcall;
+begin
+  FResult:='the canvas is gone';
+  if View<>nil then
+    try
+      FResult:=View.SetScene(OhsStr(aScene));
+    except
+      on E: Exception do
+        FResult:=E.Message;
+    end;
+  Result:=POhsChar(FResult);
+end;
+
+procedure TOhsFresnelCanvas.Select(aIds: POhsChar); stdcall;
+begin
+  if View<>nil then
+    try
+      View.SelectItems(OhsStr(aIds));
+    except
+    end;
+end;
+
+function TOhsFresnelCanvas.GetSelected: POhsChar; stdcall;
+begin
+  FSelected:='';
+  if View<>nil then
+    try
+      FSelected:=View.SelectedItems;
+    except
+    end;
+  Result:=POhsChar(FSelected);
+end;
+
+procedure TOhsFresnelCanvas.ScrollTo(aId: POhsChar); stdcall;
+begin
+  if View<>nil then
+    try
+      View.ScrollToItem(OhsStr(aId));
+    except
+    end;
+end;
+
+procedure TOhsFresnelCanvas.Zoom(aWhat: Integer); stdcall;
+begin
+  if View<>nil then
+    try
+      View.Zoom(aWhat);
+    except
+    end;
+end;
+
+procedure TOhsFresnelCanvas.GetView(out aLeft, aBottom, aWidth, aHeight: Double); stdcall;
+begin
+  aLeft:=0;
+  aBottom:=0;
+  aWidth:=0;
+  aHeight:=0;
+  if View<>nil then
+    try
+      View.GetView(aLeft,aBottom,aWidth,aHeight);
+    except
+    end;
+end;
+
+procedure TOhsFresnelCanvas.SetView(aLeft, aBottom, aWidth, aHeight: Double); stdcall;
+begin
+  if View<>nil then
+    try
+      View.SetView(aLeft,aBottom,aWidth,aHeight);
+    except
+    end;
+end;
+
+procedure TOhsFresnelCanvas.SetCursor(aName: POhsChar); stdcall;
+begin
+  if View<>nil then
+    try
+      View.SetPointer(OhsStr(aName));
+    except
+    end;
+end;
+
+procedure TOhsFresnelCanvas.SetOverlay(aOverlay: POhsChar); stdcall;
+begin
+  if View<>nil then
+    try
+      View.SetOverlay(OhsStr(aOverlay));
+    except
+    end;
+end;
+
+procedure TOhsFresnelCanvas.ShowMenu(aItems: POhsChar); stdcall;
+begin
+  if View<>nil then
+    try
+      View.ShowMenu(OhsStr(aItems));
+    except
+    end;
+end;
+
+function TOhsFresnelCanvas.GetEvent: POhsChar; stdcall;
+begin
+  FEvent:='';
+  if View<>nil then
+    try
+      FEvent:=View.EventText;
+    except
+    end;
+  Result:=POhsChar(FEvent);
 end;
 
 { TOhsFresnelPanel }
@@ -753,7 +940,15 @@ begin
     Exit;
   try
     lCaption:=OhsStr(aCaption);
-    lControl:=TOhsFresnelControl.Create;
+    if aKind=OHS_CTRL_CANVAS then
+    begin
+      // Not on a host without one
+      if OhsCanvasClass=nil then
+        Exit;
+      lControl:=TOhsFresnelCanvas.Create;
+    end
+    else
+      lControl:=TOhsFresnelControl.Create;
     lControl.FTop:=FTop;
     lControl.FKind:=aKind;
     lControl.FId:=OhsStr(aId);
@@ -838,6 +1033,29 @@ begin
           lElement.AddCSSClass(cOhsDrawingClass);
           TOhsDrawingView(lElement).OnClickItem:=lControl.DrawingClicked;
         end;
+      OHS_CTRL_CANVAS:
+        begin
+          lElement:=OhsCanvasClass.Create(Owner);
+          lElement.AddCSSClass(cOhsCanvasElementClass);
+          TOhsCanvasView(lElement).OnEvent:=lControl.CanvasEvent;
+        end;
+      OHS_CTRL_COLOUR:
+        begin
+          lElement:=OhsColourClass.Create(Owner);
+          TOhsColourView(lElement).OnChange:=lControl.Changed;
+        end;
+      OHS_CTRL_TREE:
+        begin
+          lElement:=TOhsTreeView.Create(Owner);
+          lElement.AddCSSClass(cOhsTreeClass);
+          TOhsTreeView(lElement).OnPicked:=lControl.Changed;
+        end;
+      OHS_CTRL_PROPERTIES:
+        begin
+          lElement:=TOhsPropertyView.Create(Owner);
+          lElement.AddCSSClass(cOhsPropertiesClass);
+          TOhsPropertyView(lElement).OnChange:=lControl.Changed;
+        end;
       OHS_CTRL_PROGRESS:
         begin
           lElement:=TDiv.Create(Owner);
@@ -859,6 +1077,8 @@ begin
     end;
     lElement.AddCSSClass(cOhsPluginClass);
     lElement.Parent:=FContainer;
+    if aKind in [OHS_CTRL_CANVAS,OHS_CTRL_TREE,OHS_CTRL_PROPERTIES] then
+      FContainer.AddCSSClass(cOhsTallRowClass);
     lControl.FElement:=lElement;
     lElement.FreeNotification(FTop.FWatcher);
     FTop.FAll.Add(lControl);
