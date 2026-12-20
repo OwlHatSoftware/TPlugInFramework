@@ -150,6 +150,12 @@ type
   // The host puts a plugin's pictures on the clipboard: '' when done, otherwise why not
   // (ohs.plugin.clipboard has one for Windows)
   TOhsClipboardEvent = function(const aData: IOhsClipboardData): string of object;
+  // Writes a page to a file, or puts it on the clipboard (IOhsPagePictures): '' when done
+  TOhsExportPictureEvent = function(const aSource: IOhsPrintSource; aPage: Integer; const aFormat: string; aDpi: Integer;
+    aTransparent: Boolean; const aFileName: string): string of object;
+  TOhsCopyPageEvent = function(const aSource: IOhsPrintSource; aPage: Integer): string of object;
+  // Something went wrong in a batch run (IOhsBatchReport)
+  TOhsBatchProblemEvent = procedure(const aPlugin, aWhat, aWhere, aWhy, aFix: string) of object;
 
   TOhsUIRegistry = class
   private
@@ -171,6 +177,9 @@ type
     FOnPrintPreview: TOhsPrintPreviewEvent;
     FOnPrintPdf: TOhsPrintPdfEvent;
     FOnClipboard: TOhsClipboardEvent;
+    FOnExportPicture: TOhsExportPictureEvent;
+    FOnCopyPage: TOhsCopyPageEvent;
+    FOnBatchProblem: TOhsBatchProblemEvent;
     function NewHandle: Integer;
     function GetTimerCount: Integer;
     function FindAdapter(const aLocation: TOhsLocation): TOhsUIAdapter;
@@ -253,12 +262,17 @@ type
     property OnPrintPdf: TOhsPrintPdfEvent read FOnPrintPdf write FOnPrintPdf;
     // Without it a plugin hears that the host has no clipboard
     property OnClipboard: TOhsClipboardEvent read FOnClipboard write FOnClipboard;
+    // Without them a plugin hears that the host cannot make pictures of pages
+    property OnExportPicture: TOhsExportPictureEvent read FOnExportPicture write FOnExportPicture;
+    property OnCopyPage: TOhsCopyPageEvent read FOnCopyPage write FOnCopyPage;
+    // Without it a problem of a batch run is a line of the log
+    property OnBatchProblem: TOhsBatchProblemEvent read FOnBatchProblem write FOnBatchProblem;
   end;
 
   { IOhsHost and IOhsUI for one plugin. Detach cuts it off from the registry, after
     which every call does nothing, so a plugin keeping a reference cannot do harm. }
   TOhsPluginSite = class(TInterfacedObject, IOhsHost, IOhsUI, IOhsDataAccess, IOhsFields, IOhsStore, IOhsDataWrite, IOhsSeries,
-    IOhsPreferences, IOhsDialogs, IOhsTimers, IOhsPrint, IOhsClipboard)
+    IOhsPreferences, IOhsDialogs, IOhsTimers, IOhsPrint, IOhsClipboard, IOhsPagePictures, IOhsBatchReport)
   private
     FRegistry: TOhsUIRegistry;
     FName: string;
@@ -271,6 +285,7 @@ type
     FDialogValue: string;
     FPrintResult: string;
     FClipboardResult: string;
+    FPictureResult: string;
   public
     constructor Create(aRegistry: TOhsUIRegistry; const aName: string);
     procedure Detach;
@@ -326,6 +341,12 @@ type
     function ExportPdf(aTitle: POhsChar; const aSource: IOhsPrintSource; aFileName: POhsChar): POhsChar; stdcall;
     // IOhsClipboard
     function PutClipboard(const aData: IOhsClipboardData): POhsChar; stdcall;
+    // IOhsPagePictures
+    function ExportPicture(const aSource: IOhsPrintSource; aPage: Integer; aFormat: POhsChar; aDpi: Integer;
+      aTransparent: LongBool; aFileName: POhsChar): POhsChar; stdcall;
+    function CopyPage(const aSource: IOhsPrintSource; aPage: Integer): POhsChar; stdcall;
+    // IOhsBatchReport
+    procedure Problem(aWhat, aWhere, aWhy, aFix: POhsChar); stdcall;
     property Name: string read FName write FName;
     // The plugin's id: its preferences are kept by it; the name when not set
     property Id: string read FId write FId;
@@ -1530,6 +1551,58 @@ begin
         FClipboardResult:=E.Message;
     end;
   Result:=POhsChar(FClipboardResult);
+end;
+
+function TOhsPluginSite.ExportPicture(const aSource: IOhsPrintSource; aPage: Integer; aFormat: POhsChar; aDpi: Integer;
+  aTransparent: LongBool; aFileName: POhsChar): POhsChar; stdcall;
+begin
+  if FRegistry=nil then
+    FPictureResult:='the plugin is unloaded'
+  else if aSource=nil then
+    FPictureResult:='there are no pages'
+  else if not Assigned(FRegistry.OnExportPicture) then
+    FPictureResult:='the host makes no pictures of pages'
+  else
+    try
+      FPictureResult:=FRegistry.OnExportPicture(aSource,aPage,OhsStr(aFormat),aDpi,aTransparent,OhsStr(aFileName));
+    except
+      on E: Exception do
+        FPictureResult:=E.Message;
+    end;
+  Result:=POhsChar(FPictureResult);
+end;
+
+function TOhsPluginSite.CopyPage(const aSource: IOhsPrintSource; aPage: Integer): POhsChar; stdcall;
+begin
+  if FRegistry=nil then
+    FPictureResult:='the plugin is unloaded'
+  else if aSource=nil then
+    FPictureResult:='there are no pages'
+  else if not Assigned(FRegistry.OnCopyPage) then
+    FPictureResult:='the host makes no pictures of pages'
+  else
+    try
+      FPictureResult:=FRegistry.OnCopyPage(aSource,aPage);
+    except
+      on E: Exception do
+        FPictureResult:=E.Message;
+    end;
+  Result:=POhsChar(FPictureResult);
+end;
+
+procedure TOhsPluginSite.Problem(aWhat, aWhere, aWhy, aFix: POhsChar); stdcall;
+begin
+  if FRegistry=nil then
+    Exit;
+  try
+    if Assigned(FRegistry.OnBatchProblem) then
+      FRegistry.OnBatchProblem(FName,OhsStr(aWhat),OhsStr(aWhere),OhsStr(aWhy),OhsStr(aFix))
+    else
+      FRegistry.Log(FName+': '+OhsStr(aWhat));
+  except
+    on E: Exception do
+      FRegistry.Log('Cannot report a problem of '+FName+': '+E.Message);
+  end;
 end;
 
 function TOhsPluginSite.FileDialog(aSave: LongBool; aTitle, aFilter, aFileName: POhsChar): POhsChar; stdcall;

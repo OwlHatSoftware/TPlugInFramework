@@ -39,14 +39,17 @@ type
     FLayers: string;
     FStyles: string;
     FRemoved: string;
+    FLinks: string;
     // The items, with room to grow: a scene may be megabytes
     FItems: string;
     FUsed: Integer;
     FShapes: Integer;   // of the item being written
     FInItem: Boolean;
+    FHasShapes: Boolean;  // its list of them is begun
     FBefore: Integer;   // FUsed before the last item, its comma included
     FStart: Integer;    // FUsed where that item starts
     procedure Put(const aText: string);
+    procedure BeginShapes;
     procedure PutPoints(const aPoints: array of TOhsPoint);
     procedure AddStyle(const aId, aPen: string; aWeightMm: Double; const aPattern, aBrush: string);
   public
@@ -69,12 +72,16 @@ type
     // True: the left button moves the view where there is no item
     procedure Pan(aLeftButton: Boolean);
     procedure BeginItem(const aId, aLayer: string; aZ: Integer = 0; const aGrips: string = '');
+    // The item begun is cut off at this box; call it before its first shape
+    procedure Clip(aLeft, aBottom, aRight, aTop: Double);
     procedure EndItem;
     // What the item ended last says: an item that says the same as before need not be sent again...
     function LastItem: string;
     // ... and is taken out of the scene by this. Its styles stay.
     procedure DropLastItem;
     procedure Remove(const aId: string);
+    // A box that leads to aUrl, in the PDF of a page
+    procedure Link(aLeft, aBottom, aRight, aTop: Double; const aUrl: string);
     // Shapes of the item begun
     procedure Rect(const aStyle: string; aLeft, aBottom, aWidth, aHeight: Double);
     procedure Polygon(const aStyle: string; const aPoints: array of TOhsPoint);
@@ -360,16 +367,44 @@ begin
   if FUsed>0 then
     Put(',');
   FStart:=FUsed;
-  Put('{"id":'+OhsJsonText(aId)+',"layer":'+OhsJsonText(aLayer)+',"z":'+IntToStr(aZ)+',"grips":'+OhsJsonText(aGrips)
-    +',"shapes":[');
+  Put('{"id":'+OhsJsonText(aId)+',"layer":'+OhsJsonText(aLayer)+',"z":'+IntToStr(aZ)+',"grips":'+OhsJsonText(aGrips));
+  FHasShapes:=False;
   FShapes:=0;
   FInItem:=True;
+end;
+
+function BoxText(aLeft, aBottom, aRight, aTop: Double): string;
+begin
+  Result:='['+OhsDrawNumber(aLeft)+','+OhsDrawNumber(aBottom)+','+OhsDrawNumber(aRight)+','+OhsDrawNumber(aTop)+']';
+end;
+
+procedure TOhsSceneBuilder.Clip(aLeft, aBottom, aRight, aTop: Double);
+begin
+  if FInItem and not FHasShapes then
+    Put(',"clip":'+BoxText(aLeft,aBottom,aRight,aTop));
+end;
+
+procedure TOhsSceneBuilder.Link(aLeft, aBottom, aRight, aTop: Double; const aUrl: string);
+begin
+  if FLinks<>'' then
+    FLinks:=FLinks+',';
+  FLinks:=FLinks+'{"box":'+BoxText(aLeft,aBottom,aRight,aTop)+',"url":'+OhsJsonText(aUrl)+'}';
+end;
+
+procedure TOhsSceneBuilder.BeginShapes;
+begin
+  if not FHasShapes then
+    Put(',"shapes":[');
+  FHasShapes:=True;
 end;
 
 procedure TOhsSceneBuilder.EndItem;
 begin
   if FInItem then
+  begin
+    BeginShapes;
     Put(']}');
+  end;
   FInItem:=False;
 end;
 
@@ -399,6 +434,7 @@ begin
   lStart:=Pos('{',aJson);
   if not FInItem or (lStart=0) then
     Exit;
+  BeginShapes;
   if FShapes>0 then
     Put(',');
   Inc(FShapes);
@@ -501,6 +537,8 @@ begin
     Result:=Result+'"styles":{'+FStyles+'},';
   if FRemoved<>'' then
     Result:=Result+'"remove":['+FRemoved+'],';
+  if FLinks<>'' then
+    Result:=Result+'"links":['+FLinks+'],';
   Result:=Result+'"items":['+Copy(FItems,1,FUsed)+']}';
 end;
 

@@ -261,6 +261,12 @@ AddField('activities', 'my_twice', 'Twice', OHS_VALUE_NUMBER, 60, TwiceText, Twi
 - `IOhsClipboard` puts data on the clipboard in the formats the plugin made: `PutClipboard` in the helpers with a
   `TOhsClipboardData` (text, SVG, PNG, EMF, PDF). The host answers through the registry's `OnClipboard`;
   `OhsPutClipboard` (ohs.plugin.clipboard) does it on Windows; elsewhere it answers that it cannot.
+- `IOhsPagePictures` has the host make pictures of scene pages (`TOhsScenePages`), drawn as it prints them:
+  `ExportPicture` writes one as PNG or SVG, and `CopyPage` puts one on the clipboard. The host answers through
+  `OnExportPicture` and `OnCopyPage` of the registry.
+- `OHS_EVENT_BATCH` comes in a batch run when the host has done its own work and before it saves. A plugin then does
+  what its options ask for, and tells with `ReportProblem` (`IOhsBatchReport`) what went wrong: what, where, why and
+  how to put it right. The host answers through the registry's `OnBatchProblem`.
 - `IOhsDialogs` asks the user for a file to save to or to open: `FileDialog` in the helpers, '' when
   cancelled; the plugin reads or writes the file itself. The host answers through the registry's
   `OnFileDialog`; `TOhsFresnelFileDialogs.FileDialog` (ohs.plugin.fresnel.common) shows Fresnel's dialogs.
@@ -296,7 +302,8 @@ Problem := OhsStr(FCanvas.SetScene(POhsChar(UTF8String(Scene.AsText))));
 - Other controls of level 4: `OHS_CTRL_COLOUR`, `OHS_CTRL_TREE` and `OHS_CTRL_PROPERTIES`, a list of properties
   to edit (`ohs.plugin.properties` writes and reads it). In a row with a canvas, the canvas takes the room they leave.
 - A print source made with `TOhsScenePages` gives its pages as scenes, each on paper of its own size, without
-  anything of the host around it.
+  anything of the host around it. `Clip` cuts an item off at a box, such as a part of a drawing in a frame, and `Link`
+  makes a box of the page lead to an address in the PDF.
 
 The framework has no drawing engine of its own for this. A host sets `OhsCanvasClass`
 (ohs.plugin.fresnel.canvas) to its own descendant of `TOhsCanvasView`; without one, `AddControl` gives nil. It may

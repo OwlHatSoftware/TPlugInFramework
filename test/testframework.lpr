@@ -1122,6 +1122,30 @@ begin
   finally
     lRoot.Free;
   end;
+  // Cut off at a box, and with a box that leads somewhere
+  lScene:=TOhsSceneBuilder.Create(True);
+  try
+    lScene.BeginItem('cut','content');
+    lScene.Clip(1,2,30.5,40);
+    lScene.Rect('bar',0,0,100,100);
+    lScene.Clip(0,0,1,1);
+    lScene.BeginItem('empty','content');
+    lScene.Link(1,2,3,4.5,'https://example.com/?a="1"');
+    lRoot:=GetJSON(lScene.AsText) as TJSONObject;
+  finally
+    lScene.Free;
+  end;
+  try
+    with lRoot.FindPath('items[0].clip') as TJSONArray do
+      Check((Count=4) and (Floats[0]=1) and (Floats[1]=2) and (Floats[2]=30.5) and (Floats[3]=40),'a clip');
+    Check(lRoot.FindPath('items[0].shapes').Count=1,'a clip after the first shape is none');
+    Check((lRoot.FindPath('items[1].clip')=nil) and (lRoot.FindPath('items[1].shapes').Count=0),'no clip and no shapes');
+    with lRoot.FindPath('links[0].box') as TJSONArray do
+      Check((Count=4) and (Floats[0]=1) and (Floats[3]=4.5),'a link''s box');
+    Check(lRoot.FindPath('links[0].url').AsString='https://example.com/?a="1"','where it leads');
+  finally
+    lRoot.Free;
+  end;
   // An item that says the same as before is left out
   lScene:=TOhsSceneBuilder.Create(False);
   try
@@ -1221,6 +1245,10 @@ type
   public
     Formats: string;
     function Put(const aData: IOhsClipboardData): string;
+    function Export(const aSource: IOhsPrintSource; aPage: Integer; const aFormat: string; aDpi: Integer;
+      aTransparent: Boolean; const aFileName: string): string;
+    function CopyPage(const aSource: IOhsPrintSource; aPage: Integer): string;
+    procedure Problem(const aPlugin, aWhat, aWhere, aWhy, aFix: string);
   end;
 
   TCopyPlugin = class(TOhsPlugin)
@@ -1257,6 +1285,26 @@ begin
   Result:='';
 end;
 
+function THostClipboard.Export(const aSource: IOhsPrintSource; aPage: Integer; const aFormat: string; aDpi: Integer;
+  aTransparent: Boolean; const aFileName: string): string;
+begin
+  Formats:=Format('%d %s %d %s',[aPage,aFormat,aDpi,aFileName]);
+  if not aTransparent then
+    raise Exception.Create('only transparent here');
+  Result:='';
+end;
+
+function THostClipboard.CopyPage(const aSource: IOhsPrintSource; aPage: Integer): string;
+begin
+  Formats:='copied '+IntToStr(aPage);
+  Result:='';
+end;
+
+procedure THostClipboard.Problem(const aPlugin, aWhat, aWhere, aWhy, aFix: string);
+begin
+  Formats:=aPlugin+'|'+aWhat+'|'+aWhere+'|'+aWhy+'|'+aFix;
+end;
+
 procedure TestClipboard;
 var
   lRegistry: TOhsUIRegistry;
@@ -1291,6 +1339,18 @@ begin
     lSource:=TOhsScenePages.Create(nil,nil,lPlugin.PageSize);
     Check(Supports(lSource,IOhsScenePages,lPages) and lPages.PageSize(0,w,h) and (w=420) and (h=297),'a page''s paper');
     Check(not lPages.PageSize(1,w,h),'no second page');
+    Check(lPlugin.CopyPage(lSource,0)='the host makes no pictures of pages','a host without pictures');
+    lRegistry.OnExportPicture:=lHost.Export;
+    lRegistry.OnCopyPage:=lHost.CopyPage;
+    Check((lPlugin.ExportPicture(lSource,1,OHS_CLIP_PNG,'a.png',150,True)='')
+      and (lHost.Formats='1 image/png 150 a.png'),'a page as a picture: '+lHost.Formats);
+    Check(lPlugin.ExportPicture(lSource,1,OHS_CLIP_PNG,'a.png')='only transparent here','why not');
+    Check((lPlugin.CopyPage(lSource,2)='') and (lHost.Formats='copied 2'),'a page copied');
+    Check(lPlugin.CopyPage(nil,0)='there are no pages','no pages to copy');
+    // What goes wrong in a batch run
+    lRegistry.OnBatchProblem:=lHost.Problem;
+    Check(lPlugin.ReportProblem('no','there','so','do') and (lHost.Formats='Copy|no|there|so|do'),
+      'a problem told: '+lHost.Formats);
     lPages:=nil;
     lSource:=TOhsPrintPages.Create(nil,nil);
     Check(not Supports(lSource,IOhsScenePages),'a source of display lists has no scenes');

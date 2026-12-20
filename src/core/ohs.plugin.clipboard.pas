@@ -2,7 +2,8 @@
 
   A host sets TOhsUIRegistry.OnClipboard to a method that calls OhsPutClipboard. That puts the formats of
   an IOhsClipboardData on the clipboard of Windows: EMF, SVG, PNG, PDF and text as they are, and a PNG also
-  as a bitmap, over white, for programs that take nothing else. On other systems it says it cannot. }
+  as a bitmap, over white, for programs that take nothing else. Next to an EMF a PNG goes as a bitmap only:
+  Office would take the PNG before the vector picture. On other systems it says it cannot. }
 unit ohs.plugin.clipboard;
 
 {$IFDEF FPC}
@@ -149,7 +150,7 @@ begin
 end;
 
 // aBytes of the format aFormat as Windows takes them
-procedure AddFormat(var aItems: TClipItems; const aFormat: string; const aBytes: TOhsBytes);
+procedure AddFormat(var aItems: TClipItems; const aFormat: string; const aBytes: TOhsBytes; aHasEmf: Boolean);
 var
   lDib: TOhsBytes;
 begin
@@ -163,7 +164,8 @@ begin
     AddItem(aItems,RegisterClipboardFormatA('Portable Document Format'),GlobalOf(aBytes,0))
   else if aFormat=OHS_CLIP_PNG then
   begin
-    AddItem(aItems,RegisterClipboardFormatA('PNG'),GlobalOf(aBytes,0));
+    if not aHasEmf then
+      AddItem(aItems,RegisterClipboardFormatA('PNG'),GlobalOf(aBytes,0));
     lDib:=OhsDibOfPng(aBytes);
     if lDib<>nil then
       AddItem(aItems,CF_DIB,GlobalOf(lDib,0));
@@ -176,11 +178,15 @@ var
   lBytes: TOhsBytes;
   lData: Pointer;
   i, lSize, lTries: Integer;
+  lHasEmf: Boolean;
 begin
   Result:='';
   if aData=nil then
     Exit('there is nothing to copy');
   lItems:=nil;
+  lHasEmf:=False;
+  for i:=0 to aData.GetFormatCount-1 do
+    lHasEmf:=lHasEmf or SameText(OhsStr(aData.GetFormat(i)),OHS_CLIP_EMF);
   for i:=0 to aData.GetFormatCount-1 do
   begin
     lData:=nil;
@@ -190,7 +196,7 @@ begin
     lBytes:=nil;
     SetLength(lBytes,lSize);
     Move(lData^,lBytes[0],lSize);
-    AddFormat(lItems,LowerCase(OhsStr(aData.GetFormat(i))),lBytes);
+    AddFormat(lItems,LowerCase(OhsStr(aData.GetFormat(i))),lBytes,lHasEmf);
   end;
   if lItems=nil then
     Exit('there is no format the clipboard takes');

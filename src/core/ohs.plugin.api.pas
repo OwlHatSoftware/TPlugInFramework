@@ -80,7 +80,8 @@
     2  IOhsTimers, OHS_CTRL_PROGRESS, the keys host.batch and option.<key>
     3  OHS_CTRL_DRAWING, IOhsPrint and IOhsPrintSource
     4  OHS_CTRL_CANVAS with IOhsCanvas and its events, OHS_CTRL_COLOUR, OHS_CTRL_TREE,
-       OHS_CTRL_PROPERTIES, IOhsScenePages, IOhsClipboard, the keys selection.*
+       OHS_CTRL_PROPERTIES, IOhsScenePages, IOhsPagePictures, IOhsClipboard, IOhsBatchReport
+       with OHS_EVENT_BATCH, the keys selection.*
 
   Drawings
 
@@ -123,6 +124,7 @@
       "page": [0, -297, 420, 297], "rulers": true, "pan": true,
       "items": [ {"id": "e1", "layer": "content", "z": 5, "grips": "lr",
                   "shapes": [ {"style": "bar", "type": "TPolygon2D", "points": [[0, 0], ...]} ]} ],
+      "links": [ {"box": [20, -40, 80, -32], "url": "https://example.com"} ],
       "remove": [ "e7" ] }
 
     layers  from the back to the front, 255 at most. The user cannot pick items of a "locked"
@@ -137,7 +139,10 @@
     items   "z" orders the items of a layer, lowest at the back; "grips" are the sides and
             corners of a selected item that can be dragged: l, r, t, b, lt, rt, lb, rb, apart by
             spaces. An item sent again is replaced as a whole; what it had for layer, z and
-            grips stays when the new one does not say
+            grips stays when the new one does not say. "clip" is the left, bottom, right and top
+            its shapes are cut off at
+    links   boxes (left, bottom, right, top) that lead somewhere on a page of IOhsScenePages. A PDF
+            has them; a canvas pays them no heed
     shapes  the standard 2D shapes of OHSCADSys in its JSON (CS4JSON), with the name of a style
 
   ohs.plugin.scene writes scenes and overlays and reads events. After an event GetText of the
@@ -319,6 +324,9 @@ const
   OHS_EVENT_PROJECT_OPENED    = 'project.opened';    // another document: new, opened
   OHS_EVENT_PROJECT_CHANGED   = 'project.changed';   // its data changed (also by undo)
   OHS_EVENT_PROJECT_SCHEDULED = 'project.scheduled'; // it was scheduled again
+  // In a batch run (level 4), when the host has done its own work and before it saves: a plugin does
+  // what its options ask for, and says with IOhsBatchReport what went wrong
+  OHS_EVENT_BATCH = 'batch.run';
 
   // Common context keys
   OHS_CTX_LOCATION     = 'location';   // where the command was run from
@@ -626,6 +634,28 @@ type
     // Writes aSource's pages as PDF to aFileName on the host's paper: '' when written,
     // otherwise why not
     function ExportPdf(aTitle: POhsChar; const aSource: IOhsPrintSource; aFileName: POhsChar): POhsChar; stdcall;
+  end;
+
+  { Pages that are scenes (IOhsScenePages) as pictures (level 4), drawn by the host as it prints
+    them. Supported by the IOhsHost of a host that can. }
+  IOhsPagePictures = interface
+    ['{B41D7A93-5E28-4C06-8F7B-D2A9361E0C54}']
+    // Writes page aPage (from 0) of aSource to aFileName, as OHS_CLIP_PNG of aDpi dots to the
+    // inch, its paper white or left out with aTransparent, or as OHS_CLIP_SVG: '' when written,
+    // otherwise why not
+    function ExportPicture(const aSource: IOhsPrintSource; aPage: Integer; aFormat: POhsChar; aDpi: Integer;
+      aTransparent: LongBool; aFileName: POhsChar): POhsChar; stdcall;
+    // Puts page aPage on the clipboard in the formats that other programs paste best: '' when
+    // done, otherwise why not
+    function CopyPage(const aSource: IOhsPrintSource; aPage: Integer): POhsChar; stdcall;
+  end;
+
+  { What goes wrong in a batch run (level 4): the host puts it in its report, and ends with an exit
+    code that says so. Supported by the IOhsHost of a host with batch runs. }
+  IOhsBatchReport = interface
+    ['{E7C05B26-91D4-4F3A-A6B8-3D1F7A52C90E}']
+    // What went wrong, where, why, and how to put it right; '' for what there is nothing to say about
+    procedure Problem(aWhat, aWhere, aWhy, aFix: POhsChar); stdcall;
   end;
 
   { Preferences of a plugin: values it keeps for the user apart from any document,

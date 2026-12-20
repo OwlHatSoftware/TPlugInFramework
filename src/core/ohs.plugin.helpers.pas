@@ -309,6 +309,15 @@ type
     function ExportPdf(const aTitle: string; const aSource: IOhsPrintSource; const aFileName: string): string;
     // Puts aData on the clipboard (IOhsClipboard): '' when done, otherwise why not
     function PutClipboard(const aData: IOhsClipboardData): string;
+    // Page aPage (from 0) of aSource, scene pages, as aFormat (OHS_CLIP_PNG or OHS_CLIP_SVG) in a
+    // file (IOhsPagePictures): '' when written, otherwise why not
+    function ExportPicture(const aSource: IOhsPrintSource; aPage: Integer; const aFormat, aFileName: string;
+      aDpi: Integer = 300; aTransparent: Boolean = False): string;
+    // Page aPage of aSource on the clipboard, as a picture: '' when done, otherwise why not
+    function CopyPage(const aSource: IOhsPrintSource; aPage: Integer): string;
+    // Something went wrong in a batch run (OHS_EVENT_BATCH, IOhsBatchReport): what, where, why, and how to
+    // put it right. False on a host without a report: then it is for the log.
+    function ReportProblem(const aWhat, aWhere, aWhy, aFix: string): Boolean;
     // IOhsPlugin
     function GetInfo(aKey: POhsChar): POhsChar; stdcall;
     function Initialize(const aHost: IOhsHost): LongBool; stdcall;
@@ -1107,6 +1116,39 @@ begin
   if (FHost=nil) or not Supports(FHost,IOhsClipboard,lClipboard) then
     Exit('the host has no clipboard');
   Result:=OhsStr(lClipboard.PutClipboard(aData));
+end;
+
+function TOhsPlugin.ExportPicture(const aSource: IOhsPrintSource; aPage: Integer; const aFormat, aFileName: string;
+  aDpi: Integer; aTransparent: Boolean): string;
+var
+  lPictures: IOhsPagePictures;
+begin
+  lPictures:=nil;
+  if (FHost=nil) or not Supports(FHost,IOhsPagePictures,lPictures) then
+    Exit('the host makes no pictures of pages');
+  Result:=OhsStr(lPictures.ExportPicture(aSource,aPage,POhsChar(UTF8String(aFormat)),aDpi,aTransparent,
+    POhsChar(UTF8String(aFileName))));
+end;
+
+function TOhsPlugin.CopyPage(const aSource: IOhsPrintSource; aPage: Integer): string;
+var
+  lPictures: IOhsPagePictures;
+begin
+  lPictures:=nil;
+  if (FHost=nil) or not Supports(FHost,IOhsPagePictures,lPictures) then
+    Exit('the host makes no pictures of pages');
+  Result:=OhsStr(lPictures.CopyPage(aSource,aPage));
+end;
+
+function TOhsPlugin.ReportProblem(const aWhat, aWhere, aWhy, aFix: string): Boolean;
+var
+  lReport: IOhsBatchReport;
+begin
+  lReport:=nil;
+  Result:=(FHost<>nil) and Supports(FHost,IOhsBatchReport,lReport);
+  if Result then
+    lReport.Problem(POhsChar(UTF8String(aWhat)),POhsChar(UTF8String(aWhere)),POhsChar(UTF8String(aWhy)),
+      POhsChar(UTF8String(aFix)));
 end;
 
 function OhsCanvasOf(const aControl: IOhsControl): IOhsCanvas;
