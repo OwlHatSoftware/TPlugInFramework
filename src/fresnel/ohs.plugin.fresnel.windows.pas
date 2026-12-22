@@ -11,7 +11,12 @@
   closes it, the plugin hears OHS_EVT_CLOSE (without a control) and the panel goes.
 
   The host's window waits until a window closes. With ',free' behind the size
-  ('window:1100x700,free') both can be used, such as a drawing beside a table. }
+  ('window:1100x700,free') both can be used, such as a drawing beside a table.
+
+  The icon at the top left of a window is the host's: OnIcon hears of each window as it
+  opens, with no glyph, and again when the plugin gives its panel one (IOhsControlLook.
+  SetGlyph, a PNG). The framework does not draw it, as only the host knows the system's
+  window. }
 unit ohs.plugin.fresnel.windows;
 
 {$mode Delphi}{$H+}
@@ -33,6 +38,8 @@ const
 type
   // Where a window of aWidth by aHeight goes; the adapter centres it on the parent without one.
   TOhsWindowBoundsEvent = function(aParent: TFresnelViewport; aWidth, aHeight: Integer): TFresnelRect of object;
+  // The icon of window aForm: the PNG its plugin gave, empty for the host's own.
+  TOhsWindowIconEvent = procedure(aForm: TFresnelDialogForm; const aPng: TBytes) of object;
 
   { The windows of plugin panels; 'window:[<width>x<height>][,free]'. }
   TOhsWindowAdapter = class(TOhsFresnelAdapter)
@@ -40,8 +47,10 @@ type
     FParent: TFresnelViewport;
     FStylesheet: string;
     FOnBounds: TOhsWindowBoundsEvent;
+    FOnIcon: TOhsWindowIconEvent;
     FWindows: TList;
     function Find(aForm: TObject): Integer;
+    procedure PanelGlyph(aPanel: TObject; const aPng: TBytes);
     procedure FormCloseQuery(Sender: TObject; var aCanClose: Boolean);
     procedure FormClosed(Sender: TObject);
     procedure UserClosed(aIndex: Integer);
@@ -60,6 +69,8 @@ type
     function WindowForm(aIndex: Integer): TFresnelDialogForm;
     property Stylesheet: string read FStylesheet write FStylesheet;
     property OnBounds: TOhsWindowBoundsEvent read FOnBounds write FOnBounds;
+    // Each window as it opens (no glyph), and the glyph its plugin gives it
+    property OnIcon: TOhsWindowIconEvent read FOnIcon write FOnIcon;
   end;
 
 // The size in a location such as 'window:600x400'; the defaults for none.
@@ -182,6 +193,7 @@ begin
   lWindow.Content.AddCSSClass(cOhsWindowClass);
   lWindow.Content.AddCSSClass(cOhsPluginClass);
   lWindow.Panel:=TOhsFresnelPanel.Create(lWindow.Content,nil,nil);
+  lWindow.Panel.OnGlyph:=PanelGlyph;
   lWindow.PanelRef:=lWindow.Panel;
   FWindows.Add(lWindow);
   aItem.Element:=lWindow.Content;
@@ -190,7 +202,25 @@ begin
   // It stays above the host's window, which no longer waits for it.
   if OhsWindowFree(aItem.Location) then
     lWindow.Form.UnregisterModal(lWindow.Form);
+  // The host's icon until the plugin gives one; the window exists now.
+  if Assigned(FOnIcon) then
+    FOnIcon(lWindow.Form,nil);
   Result:=lWindow.Panel;
+end;
+
+// The plugin gave the panel of a window a glyph: the host shows it as the window's icon.
+procedure TOhsWindowAdapter.PanelGlyph(aPanel: TObject; const aPng: TBytes);
+var
+  i: Integer;
+begin
+  if not Assigned(FOnIcon) then
+    Exit;
+  for i:=0 to FWindows.Count-1 do
+    if (TOhsWindow(FWindows[i]).Panel=aPanel) and (TOhsWindow(FWindows[i]).Form<>nil) then
+    begin
+      FOnIcon(TOhsWindow(FWindows[i]).Form,aPng);
+      Exit;
+    end;
 end;
 
 // The user closed window aIndex: the plugin hears of it, and its panel goes, which closes the window.

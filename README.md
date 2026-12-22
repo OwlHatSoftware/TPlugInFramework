@@ -331,6 +331,10 @@ Split.SetChecked(False);                                          // hides the p
   sets. Without it a ribbon is a row of captioned groups with ordinary buttons and check boxes.
 - `SetText` of a split sets the width of the part at the right in pixels; the user drags the bar between the parts.
 - A host before level 5 gives nil for both kinds: a plugin can fall back to rows.
+- The panel of a window has `IOhsControlLook` as well: its glyph (a PNG) is the icon at the top left of the window,
+  such as `OhsSetPanelGlyph(Panel, 'Calendars.png')`. The framework hands it to the host through
+  `TOhsWindowAdapter.OnIcon`, as each window opens (with no glyph) and when the plugin gives one: only the host knows
+  the system's window, so it draws the icon.
 
 ## Demo
 

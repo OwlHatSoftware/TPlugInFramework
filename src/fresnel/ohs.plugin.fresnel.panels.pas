@@ -96,6 +96,9 @@ var
 type
   TOhsFresnelPanel = class;
 
+  // The glyph a plugin gave the panel of a window (IOhsControlLook.SetGlyph): PNG bytes, empty for none.
+  TOhsPanelGlyphEvent = procedure(aPanel: TObject; const aPng: TBytes) of object;
+
   TOhsPanelMode = (
     opmPlain,       // into its container
     opmRibbon,      // groups only, made by OhsPanelRibbon
@@ -185,8 +188,9 @@ type
   end;
 
   { IOhsPanel over a container element. The panel a plugin gets is the top one;
-    groups and rows are panels inside it that share its events. }
-  TOhsFresnelPanel = class(TInterfacedObject, IOhsPanel)
+    groups and rows are panels inside it that share its events. The top panel also has
+    IOhsControlLook: SetGlyph gives the glyph to OnGlyph, such as the icon of a window. }
+  TOhsFresnelPanel = class(TInterfacedObject, IOhsPanel, IOhsControlLook)
   private
     FTop: TOhsFresnelPanel;          // Self for the top panel; nil once dead
     FContainer: TFresnelElement;     // where controls go
@@ -200,6 +204,7 @@ type
     FAll: TList;                     // every TOhsFresnelControl
     FPanels: TList;                  // every nested TOhsFresnelPanel
     FWatcher: TComponent;
+    FOnGlyph: TOhsPanelGlyphEvent;
     procedure ElementFreed(aComponent: TComponent);
     function Owner: TComponent;
   public
@@ -214,7 +219,12 @@ type
     procedure Clear; stdcall;
     // Tells the plugin its window was closed: OHS_EVT_CLOSE with no control
     procedure NotifyClosed;
+    // IOhsControlLook: the glyph goes to OnGlyph (PNG only); a panel has no size
+    procedure SetGlyph(aData: Pointer; aSize, aFormat: Integer); stdcall;
+    procedure SetSize(aSize: Integer); stdcall;
     property Container: TFresnelElement read FContainer;
+    // Where the glyph of SetGlyph goes; set by the adapter, such as that of windows
+    property OnGlyph: TOhsPanelGlyphEvent read FOnGlyph write FOnGlyph;
   end;
 
   { Panels inside a host container; 'panel:<id>'. Each panel is a TGroupBox with the
@@ -1044,6 +1054,29 @@ begin
     FCaptioned:=nil;
 end;
 
+procedure TOhsFresnelPanel.SetGlyph(aData: Pointer; aSize, aFormat: Integer); stdcall;
+var
+  lPng: TBytes;
+begin
+  try
+    if (FTop<>Self) or not Assigned(FOnGlyph) then
+      Exit;
+    lPng:=nil;
+    if (aData<>nil) and (aSize>0) and (aFormat=OHS_GLYPH_PNG) then
+    begin
+      SetLength(lPng,aSize);
+      Move(aData^,lPng[0],aSize);
+    end;
+    FOnGlyph(Self,lPng);
+  except
+    // a glyph that cannot be shown leaves the panel as it was
+  end;
+end;
+
+procedure TOhsFresnelPanel.SetSize(aSize: Integer); stdcall;
+begin
+end;
+
 procedure TOhsFresnelPanel.Kill;
 var
   i: Integer;
@@ -1053,6 +1086,7 @@ begin
   if FTop<>Self then
     Exit;
   FEvents:=nil;
+  FOnGlyph:=nil;
   for i:=0 to FAll.Count-1 do
   begin
     TOhsFresnelControl(FAll[i]).FTop:=nil;

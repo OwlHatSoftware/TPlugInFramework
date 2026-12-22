@@ -329,6 +329,9 @@ function OhsLoadFileBytes(const aFileName: string): TOhsBytes;
 function OhsBytesOf(const aData: array of Byte): TOhsBytes;
 // The canvas of a control of OHS_CTRL_CANVAS; nil when it is none
 function OhsCanvasOf(const aControl: IOhsControl): IOhsCanvas;
+// Gives a panel or a control the PNG file aFileName as its glyph (IOhsControlLook, level 5): the
+// icon of a window for the panel of one. False when it has no look, or the file is not there.
+function OhsSetPanelGlyph(const aTarget: IUnknown; const aFileName: string): Boolean;
 
 // Tells the host about the exception being handled, through IOhsHost.Log (OHS_LOG_EXCEPTION),
 // with aWhere and the plugin's call stack: call it in an except block. The helpers below do so
@@ -1156,6 +1159,25 @@ begin
   Result:=nil;
   if aControl<>nil then
     Supports(aControl,IOhsCanvas,Result);
+end;
+
+function OhsSetPanelGlyph(const aTarget: IUnknown; const aFileName: string): Boolean;
+var
+  lLook: IOhsControlLook;
+  lData: TOhsBytes;
+begin
+  Result:=False;
+  try
+    if (aTarget=nil) or not FileExists(aFileName) or not Supports(aTarget,IOhsControlLook,lLook) then
+      Exit;
+    lData:=OhsLoadFileBytes(aFileName);
+    if Length(lData)=0 then
+      Exit;
+    lLook.SetGlyph(@lData[0],Length(lData),OHS_GLYPH_PNG);
+    Result:=True;
+  except
+    OhsReportException('OhsSetPanelGlyph');
+  end;
 end;
 
 { TOhsScenePages }

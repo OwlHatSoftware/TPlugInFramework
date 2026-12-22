@@ -735,7 +735,8 @@ type
   end;
 
   { The look of a button (level 5), supported by the controls of a host that has it: such as a
-    button on a ribbon of a panel (OHS_CTRL_RIBBON). Ask for it with Supports. }
+    button on a ribbon of a panel (OHS_CTRL_RIBBON). Ask for it with Supports. The panel of a
+    window ('window:...') has it too: its glyph is the icon at the top left of the window. }
   IOhsControlLook = interface
     ['{8B4D2E6A-1C73-4F95-A0B8-3E9D5C7F1A42}']
     // aData as IOhsCommand.GetGlyph (OHS_GLYPH_*), copied by the host; aSize 0 takes it away
