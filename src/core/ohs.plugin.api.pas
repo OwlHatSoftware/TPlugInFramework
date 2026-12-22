@@ -82,6 +82,8 @@
     4  OHS_CTRL_CANVAS with IOhsCanvas and its events, OHS_CTRL_COLOUR, OHS_CTRL_TREE,
        OHS_CTRL_PROPERTIES, IOhsScenePages, IOhsPagePictures, IOhsClipboard, IOhsBatchReport
        with OHS_EVENT_BATCH, the keys selection.*
+    5  OHS_CTRL_RIBBON, OHS_CTRL_SPLIT and IOhsControlLook: a window of a plugin with a ribbon
+       of its own, buttons with glyphs, and two parts side by side with a bar between them
 
   Drawings
 
@@ -173,7 +175,7 @@ const
   OHS_PLUGIN_API_VERSION = 1;
 
   // Goes up with each set of additions that does not break a plugin (see Feature level).
-  OHS_API_LEVEL = 4;
+  OHS_API_LEVEL = 5;
 
   // The name a plugin library exports its entry point under.
   OHS_PLUGIN_ENTRY = 'OhsPluginEntry';
@@ -273,6 +275,19 @@ const
   // numbers are told when the user leaves the field or presses Enter. A number that is none is
   // shown as wrong and not told.
   OHS_CTRL_PROPERTIES  = 16;
+  // A ribbon (level 5). AsPanel takes OHS_CTRL_GROUP only, with the caption '<tab>/<group>': a
+  // group on that tab, the tab made when there is none of that caption. A group's panel takes
+  // OHS_CTRL_BUTTON (a ribbon button, OHS_EVT_CLICK), OHS_CTRL_CHECKBOX (a toggle button,
+  // GetChecked and SetChecked, OHS_EVT_CHANGE), OHS_CTRL_COMBOBOX, OHS_CTRL_EDIT and
+  // OHS_CTRL_LABEL. IOhsControlLook gives a button its glyph and size. A host without a ribbon
+  // for panels makes a row of captioned groups with ordinary buttons and check boxes.
+  OHS_CTRL_RIBBON      = 17;
+  // Two parts side by side with a bar between them that the user drags (level 5). AsPanel takes
+  // the controls: the first is the part at the left, which takes the room that is left, the
+  // others go into the part at the right. GetChecked and SetChecked: the part at the right is
+  // shown, with the bar; SetText its width in pixels, such as '300'. It takes the height there
+  // is, as a canvas does.
+  OHS_CTRL_SPLIT       = 18;
 
   // IOhsCanvas.Zoom
   OHS_ZOOM_ALL         = 0; // everything there is
@@ -717,6 +732,16 @@ type
     procedure ShowMenu(aItems: POhsChar); stdcall;
     // What the last event was, as GetText
     function GetEvent: POhsChar; stdcall;
+  end;
+
+  { The look of a button (level 5), supported by the controls of a host that has it: such as a
+    button on a ribbon of a panel (OHS_CTRL_RIBBON). Ask for it with Supports. }
+  IOhsControlLook = interface
+    ['{8B4D2E6A-1C73-4F95-A0B8-3E9D5C7F1A42}']
+    // aData as IOhsCommand.GetGlyph (OHS_GLYPH_*), copied by the host; aSize 0 takes it away
+    procedure SetGlyph(aData: Pointer; aSize, aFormat: Integer); stdcall;
+    // OHS_SIZE_*: a large button with the glyph above its caption, a medium or a small one
+    procedure SetSize(aSize: Integer); stdcall;
   end;
 
   { The host's dialogs for a plugin. Supported by the IOhsHost of a host that has them. }

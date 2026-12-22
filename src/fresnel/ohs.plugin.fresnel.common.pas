@@ -100,7 +100,16 @@ const
     '.ohs-window > .ohs-memo { flex-shrink: 1; }'+LineEnding+
     '.ohs-tab { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }'+LineEnding+
     '.ohs-panel-row > .ohs-panel-group:only-child { flex-grow: 0; flex-basis: auto; align-self: flex-start; }'+LineEnding+
-    '.ohs-tab > * { flex-shrink: 0; }';
+    '.ohs-tab > * { flex-shrink: 0; }'+LineEnding+
+    // A split (OHS_CTRL_SPLIT) takes the room there is, as a canvas does; each part a column of its controls.
+    '.ohs-split { width: auto; height: auto; min-height: 160px; min-width: 200px; flex-grow: 5; flex-shrink: 1; flex-basis: 0; }'+LineEnding+
+    '.ohs-window > .ohs-split, .ohs-tab > .ohs-split { flex-grow: 5; flex-shrink: 1; flex-basis: 0; }'+LineEnding+
+    '.ohs-split-part { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; overflow: hidden; }'+LineEnding+
+    '.ohs-split-part > .ohs-canvas, .ohs-split-part > .ohs-properties, .ohs-split-part > .ohs-tree { flex-grow: 1; flex-shrink: 1; flex-basis: 0; width: auto; min-width: 0; }'+LineEnding+
+    '.ohs-split-hidden { display: none; }'+LineEnding+
+    // A ribbon of a panel spans the window, above the rest.
+    '.ohs-window > .ohs-panel-ribbon { flex-shrink: 0; margin: -12px -12px 0 -12px; }'+LineEnding+
+    '.ohs-panel-row.ohs-panel-ribbon { flex-wrap: wrap; align-items: flex-start; }';
 
 type
   { Fresnel's file dialogs for plugins: assign FileDialog to TOhsUIRegistry.OnFileDialog. }

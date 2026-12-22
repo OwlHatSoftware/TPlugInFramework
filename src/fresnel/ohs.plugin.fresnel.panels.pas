@@ -7,7 +7,9 @@
 
   A plugin asks for a panel and adds controls by kind; this unit makes a TLabel,
   TButton, TEdit, TMemo, TCheckBox, TComboBox, TGroupBox, a row TDiv, a TListBox or a
-  table of TDiv rows for each.
+  table of TDiv rows for each. A ribbon (OHS_CTRL_RIBBON) is made by the kit in OhsPanelRibbon,
+  which the unit ohs.plugin.fresnel.ribbon sets; without it a ribbon is a row of groups. A split
+  (OHS_CTRL_SPLIT) is a Fresnel TSplitter.
   The plugin sees them only as IOhsControl, so it never touches a Fresnel object.
   When the host frees a control, its IOhsControl keeps working and does nothing. }
 unit ohs.plugin.fresnel.panels;
@@ -20,7 +22,7 @@ interface
 uses
   Classes, SysUtils,
   Fresnel.Classes, Fresnel.DOM, Fresnel.Controls, Fresnel.Edit, Fresnel.Memo, Fresnel.Toggles,
-  Fresnel.ComboBox, Fresnel.ListBox, Fresnel.ProgressBar, Fresnel.Events, FCL.Events,
+  Fresnel.ComboBox, Fresnel.ListBox, Fresnel.ProgressBar, Fresnel.Events, FCL.Events, Fresnel.Splitter, Fresnel.Images,
   ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common,
   ohs.plugin.fresnel.drawing, ohs.plugin.fresnel.canvas, ohs.plugin.fresnel.properties;
 
@@ -54,14 +56,63 @@ const
   cOhsChartBar2Class = 'ohs-chart-bar2';
   // The height of a bar with a share of 1, in pixels; the chart is a little higher
   cOhsChartBarHeight = 140;
+  // A split, its two parts and the box in each that holds the controls
+  cOhsSplitClass = 'ohs-split';
+  cOhsSplitPartClass = 'ohs-split-part';
+  cOhsSplitHiddenClass = 'ohs-split-hidden';
+  // A ribbon of a panel
+  cOhsPanelRibbonClass = 'ohs-panel-ribbon';
+  // The width of the part at the right of a split, in pixels, until it is set or dragged
+  cOhsSplitWidth = 300;
+
+type
+  { What the ribbon of a panel (OHS_CTRL_RIBBON) is made with. The unit ohs.plugin.fresnel.ribbon
+    sets OhsPanelRibbon to its own; a host without it gets a row of groups. Buttons of the ribbon
+    are TTextButton, whatever the kit makes them of. }
+  TOhsPanelRibbonKit = class
+  public
+    function CreateRibbon(aOwner: TComponent): TFresnelElement; virtual; abstract;
+    // The group with that caption on the tab with that caption; each is made when there is none
+    function Group(aRibbon: TFresnelElement; const aTab, aGroup: string): TFresnelElement; virtual; abstract;
+    // A button, or a toggle button, at the end of the group
+    function AddButton(aGroup: TFresnelElement; const aCaption: string; aToggle: Boolean;
+      aOnClick: TFresnelEventHandler): TTextButton; virtual; abstract;
+    // Another element at the end of the group, such as a combo box
+    procedure AddControl(aGroup, aControl: TFresnelElement); virtual; abstract;
+    // Takes an item out of its group and frees it
+    procedure RemoveItem(aGroup, aItem: TFresnelElement); virtual; abstract;
+    function GetCaption(aButton: TTextButton): string; virtual; abstract;
+    procedure SetCaption(aButton: TTextButton; const aCaption: string); virtual; abstract;
+    function GetChecked(aButton: TTextButton): Boolean; virtual; abstract;
+    procedure SetChecked(aButton: TTextButton; aValue: Boolean); virtual; abstract;
+    procedure SetSize(aGroup: TFresnelElement; aButton: TTextButton; aSize: Integer); virtual; abstract; // OHS_SIZE_*
+  end;
+
+  // How a panel takes its controls
+var
+  // The kit of ribbons of panels; nil makes them rows of groups
+  OhsPanelRibbon: TOhsPanelRibbonKit = nil;
 
 type
   TOhsFresnelPanel = class;
 
+  TOhsPanelMode = (
+    opmPlain,       // into its container
+    opmRibbon,      // groups only, made by OhsPanelRibbon
+    opmRibbonGroup, // buttons, toggles and other controls of a group of a ribbon
+    opmSplit        // the first into the part at the left, the others into the one at the right
+  );
+
   { IOhsControl over one Fresnel element. }
-  TOhsFresnelControl = class(TInterfacedObject, IOhsControl)
+  TOhsFresnelControl = class(TInterfacedObject, IOhsControl, IOhsControlLook)
   private
     FTop: TOhsFresnelPanel;
+    // A button of a ribbon, by OhsPanelRibbon; a toggle tells OHS_EVT_CHANGE
+    FRibbonItem: Boolean;
+    FRibbonGroup: TFresnelElement;
+    // A split: the part at the right, its bar
+    FSplitRight: TFresnelElement;
+    FSplitBar: TFresnelElement;
     FElement: TFresnelElement;
     FKind: Integer;
     FId: string;
@@ -84,7 +135,11 @@ type
     procedure ShowPicked;
     procedure RowClicked(aEvent: TAbstractEvent);
     procedure Clicked(aEvent: TAbstractEvent);
+    procedure Toggled(aEvent: TAbstractEvent);
     procedure Changed(Sender: TObject);
+    function SplitShown: Boolean;
+    procedure ShowSplit(aShown: Boolean);
+    procedure SetSplitWidth(const aText: string);
     procedure DrawingClicked(Sender: TObject; const aId: string);
     procedure CanvasEvent(Sender: TObject; aEvent: Integer);
   public
@@ -101,6 +156,9 @@ type
     procedure SetVisible(aValue: LongBool); stdcall;
     procedure SetHint(aText: POhsChar); stdcall;
     function AsPanel: IOhsPanel; stdcall;
+    // IOhsControlLook
+    procedure SetGlyph(aData: Pointer; aSize, aFormat: Integer); stdcall;
+    procedure SetSize(aSize: Integer); stdcall;
     property Element: TFresnelElement read FElement;
     destructor Destroy; override;
   end;
@@ -133,6 +191,8 @@ type
     FTop: TOhsFresnelPanel;          // Self for the top panel; nil once dead
     FContainer: TFresnelElement;     // where controls go
     FCaptioned: TCustomCaptionedBox; // SetCaption changes this, when there is one
+    FMode: TOhsPanelMode;
+    FSplitRight: TFresnelElement;    // a split: where the controls after the first go
     FControls: TInterfaceList;       // of IOhsControl, this panel's own; keeps them alive
     FOwn: TList;                     // the same, as TOhsFresnelControl
     // only on the top panel:
@@ -179,6 +239,19 @@ type
 implementation
 
 type
+  { The splitter of OHS_CTRL_SPLIT: the part at the right has the width that was set. }
+  TOhsSplitter = class(TSplitter)
+  public
+    procedure SetRightWidth(aWidth: Integer);
+  end;
+
+procedure TOhsSplitter.SetRightWidth(aWidth: Integer);
+begin
+  Anchored:=1;
+  SetAnchoredBasis(aWidth);
+end;
+
+type
   TOhsPanelWatcher = class(TComponent)
   private
     FPanel: TOhsFresnelPanel;
@@ -218,6 +291,11 @@ end;
 procedure TOhsFresnelControl.Clicked(aEvent: TAbstractEvent);
 begin
   Fire(OHS_EVT_CLICK);
+end;
+
+procedure TOhsFresnelControl.Toggled(aEvent: TAbstractEvent);
+begin
+  Fire(OHS_EVT_CHANGE);
 end;
 
 procedure TOhsFresnelControl.Changed(Sender: TObject);
@@ -454,6 +532,8 @@ begin
       FText:=TOhsPropertyView(FElement).LastChange
     else if FElement is TLabel then
       FText:=TLabel(FElement).Caption
+    else if FRibbonItem and (FElement is TTextButton) and (OhsPanelRibbon<>nil) then
+      FText:=OhsPanelRibbon.GetCaption(TTextButton(FElement))
     else if FElement is TTextButton then
       FText:=TTextButton(FElement).Caption
     else if FElement is TEdit then
@@ -529,6 +609,10 @@ begin
       TOhsPropertyView(FElement).SetValue(lText)
     else if FElement is TLabel then
       TLabel(FElement).Caption:=lText
+    else if FSplitRight<>nil then
+      SetSplitWidth(lText)
+    else if FRibbonItem and (FElement is TTextButton) and (OhsPanelRibbon<>nil) then
+      OhsPanelRibbon.SetCaption(TTextButton(FElement),lText)
     else if FElement is TTextButton then
       TTextButton(FElement).Caption:=lText
     else if FElement is TEdit then
@@ -555,7 +639,11 @@ begin
   Result:=False;
   try
     if FElement is TCheckBox then
-      Result:=TCheckBox(FElement).Checked;
+      Result:=TCheckBox(FElement).Checked
+    else if FSplitRight<>nil then
+      Result:=SplitShown
+    else if FRibbonItem and (FElement is TTextButton) and (OhsPanelRibbon<>nil) then
+      Result:=OhsPanelRibbon.GetChecked(TTextButton(FElement));
   except
   end;
 end;
@@ -564,7 +652,72 @@ procedure TOhsFresnelControl.SetChecked(aValue: LongBool); stdcall;
 begin
   try
     if FElement is TCheckBox then
-      TCheckBox(FElement).Checked:=aValue;
+      TCheckBox(FElement).Checked:=aValue
+    else if FSplitRight<>nil then
+      ShowSplit(aValue)
+    else if FRibbonItem and (FElement is TTextButton) and (OhsPanelRibbon<>nil) then
+      OhsPanelRibbon.SetChecked(TTextButton(FElement),aValue);
+  except
+  end;
+end;
+
+function TOhsFresnelControl.SplitShown: Boolean;
+begin
+  Result:=(FElement<>nil) and not FSplitRight.HasCSSClass(cOhsSplitHiddenClass);
+end;
+
+procedure TOhsFresnelControl.ShowSplit(aShown: Boolean);
+begin
+  if FElement=nil then
+    Exit;
+  // A class, not the style: the style of the part has its width.
+  OhsSetClass(FSplitRight,cOhsSplitHiddenClass,not aShown);
+  OhsSetClass(FSplitBar,cOhsSplitHiddenClass,not aShown);
+end;
+
+procedure TOhsFresnelControl.SetSplitWidth(const aText: string);
+var
+  lWidth: Integer;
+begin
+  lWidth:=StrToIntDef(Trim(aText),0);
+  if (FElement=nil) or (lWidth<=0) then
+    Exit;
+  TOhsSplitter(FElement).SetRightWidth(lWidth);
+end;
+
+procedure TOhsFresnelControl.SetGlyph(aData: Pointer; aSize, aFormat: Integer); stdcall;
+var
+  lInfo: TOhsCommandInfo;
+  lImage: TImageData;
+begin
+  if not (FElement is TTextButton) then
+    Exit;
+  try
+    if (aData=nil) or (aSize<=0) then
+    begin
+      TTextButton(FElement).Image:=nil;
+      Exit;
+    end;
+    lInfo:=Default(TOhsCommandInfo);
+    lInfo.GlyphFormat:=aFormat;
+    SetLength(lInfo.Glyph,aSize);
+    Move(aData^,lInfo.Glyph[0],aSize);
+    lImage:=OhsGlyphImage(lInfo);
+    try
+      if lImage<>nil then
+        TTextButton(FElement).Image:=lImage;
+    finally
+      lImage.Free;
+    end;
+  except
+  end;
+end;
+
+procedure TOhsFresnelControl.SetSize(aSize: Integer); stdcall;
+begin
+  try
+    if FRibbonItem and (FElement is TTextButton) and (OhsPanelRibbon<>nil) then
+      OhsPanelRibbon.SetSize(FRibbonGroup,TTextButton(FElement),aSize);
   except
   end;
 end;
@@ -928,15 +1081,39 @@ begin
   FTop:=nil;
 end;
 
+// '<tab>/<group>': the tab, and the group; without a / the tab is 'Home'
+function RibbonTab(const aCaption: string): string;
+var
+  lSlash: Integer;
+begin
+  lSlash:=Pos('/',aCaption);
+  if lSlash=0 then
+    Result:='Home'
+  else
+    Result:=Copy(aCaption,1,lSlash-1);
+end;
+
+function RibbonGroup(const aCaption: string): string;
+begin
+  Result:=Copy(aCaption,Pos('/',aCaption)+1,MaxInt);
+end;
+
 function TOhsFresnelPanel.AddControl(aKind: Integer; aId, aCaption: POhsChar): IOhsControl; stdcall;
 var
   lControl: TOhsFresnelControl;
   lElement: TFresnelElement;
   lCaption: string;
   lSub: TOhsFresnelPanel;
+  lLeft, lRight: TDiv;
 begin
   Result:=nil;
   if (FTop=nil) or (FContainer=nil) then
+    Exit;
+  // A ribbon takes groups; a group of one buttons, toggles and a few others
+  if (FMode=opmRibbon) and (aKind<>OHS_CTRL_GROUP) then
+    Exit;
+  if (FMode=opmRibbonGroup) and not (aKind in [OHS_CTRL_BUTTON,OHS_CTRL_CHECKBOX,OHS_CTRL_COMBOBOX,
+    OHS_CTRL_EDIT,OHS_CTRL_LABEL]) then
     Exit;
   try
     lCaption:=OhsStr(aCaption);
@@ -959,7 +1136,23 @@ begin
           TLabel(lElement).Caption:=lCaption;
           lElement.AddCSSClass(cOhsLabelClass);
         end;
-      OHS_CTRL_BUTTON:
+      OHS_CTRL_BUTTON, OHS_CTRL_CHECKBOX:
+        if FMode=opmRibbonGroup then
+        begin
+          if aKind=OHS_CTRL_CHECKBOX then
+            lElement:=OhsPanelRibbon.AddButton(FContainer,lCaption,True,lControl.Toggled)
+          else
+            lElement:=OhsPanelRibbon.AddButton(FContainer,lCaption,False,lControl.Clicked);
+          lControl.FRibbonItem:=True;
+          lControl.FRibbonGroup:=FContainer;
+        end
+        else if aKind=OHS_CTRL_CHECKBOX then
+        begin
+          lElement:=TCheckBox.Create(Owner);
+          TCheckBox(lElement).Caption:=lCaption;
+          TCheckBox(lElement).OnChange:=lControl.Changed;
+        end
+        else
         begin
           lElement:=TButton.Create(Owner);
           TButton(lElement).Caption:=lCaption;
@@ -983,12 +1176,6 @@ begin
           lElement.AddCSSClass(cOhsMemoClass);
           TMemo(lElement).OnChange:=lControl.Changed;
         end;
-      OHS_CTRL_CHECKBOX:
-        begin
-          lElement:=TCheckBox.Create(Owner);
-          TCheckBox(lElement).Caption:=lCaption;
-          TCheckBox(lElement).OnChange:=lControl.Changed;
-        end;
       OHS_CTRL_COMBOBOX:
         begin
           lElement:=TComboBox.Create(Owner);
@@ -996,11 +1183,54 @@ begin
           TComboBox(lElement).OnChange:=lControl.Changed;
         end;
       OHS_CTRL_GROUP:
+        if (FMode=opmRibbon) and (OhsPanelRibbon<>nil) then
         begin
+          lElement:=OhsPanelRibbon.Group(FContainer,RibbonTab(lCaption),RibbonGroup(lCaption));
+          lSub:=TOhsFresnelPanel.Create(lElement,nil,FTop);
+          lSub.FMode:=opmRibbonGroup;
+          lControl.FSubPanel:=lSub;
+        end
+        else
+        begin
+          if FMode=opmRibbon then
+            lCaption:=RibbonGroup(lCaption);
           lElement:=TGroupBox.Create(Owner);
           TGroupBox(lElement).Caption:=lCaption;
           lElement.AddCSSClass(cOhsPanelGroupClass);
           lSub:=TOhsFresnelPanel.Create(lElement,TGroupBox(lElement),FTop);
+          lControl.FSubPanel:=lSub;
+        end;
+      OHS_CTRL_RIBBON:
+        begin
+          if OhsPanelRibbon<>nil then
+            lElement:=OhsPanelRibbon.CreateRibbon(Owner)
+          else
+          begin
+            lElement:=TDiv.Create(Owner);
+            lElement.AddCSSClass(cOhsPanelRowClass);
+          end;
+          lElement.AddCSSClass(cOhsPanelRibbonClass);
+          lSub:=TOhsFresnelPanel.Create(lElement,nil,FTop);
+          lSub.FMode:=opmRibbon;
+          lControl.FSubPanel:=lSub;
+        end;
+      OHS_CTRL_SPLIT:
+        begin
+          lElement:=TOhsSplitter.Create(Owner);
+          lElement.AddCSSClass(cOhsSplitClass);
+          // Each part has a box with the controls: a part takes one child only.
+          lLeft:=TDiv.Create(Owner);
+          lLeft.AddCSSClass(cOhsSplitPartClass);
+          lLeft.Parent:=lElement[0];
+          lRight:=TDiv.Create(Owner);
+          lRight.AddCSSClass(cOhsSplitPartClass);
+          lRight.Parent:=lElement[2];
+          TOhsSplitter(lElement).SetRightWidth(cOhsSplitWidth);
+          lControl.FSplitBar:=lElement[1];
+          lControl.FSplitRight:=lElement[2];
+          lSub:=TOhsFresnelPanel.Create(lLeft,nil,FTop);
+          lSub.FMode:=opmSplit;
+          lSub.FSplitRight:=lRight;
           lControl.FSubPanel:=lSub;
         end;
       OHS_CTRL_ROW:
@@ -1076,9 +1306,22 @@ begin
       Exit;
     end;
     lElement.AddCSSClass(cOhsPluginClass);
-    lElement.Parent:=FContainer;
-    if aKind in [OHS_CTRL_CANVAS,OHS_CTRL_TREE,OHS_CTRL_PROPERTIES] then
-      FContainer.AddCSSClass(cOhsTallRowClass);
+    case FMode of
+      // the ribbon made its groups and buttons where they go
+      opmRibbon: ;
+      opmRibbonGroup:
+        if not lControl.FRibbonItem then
+          OhsPanelRibbon.AddControl(FContainer,lElement);
+      opmSplit:
+        if FControls.Count=0 then
+          lElement.Parent:=FContainer
+        else
+          lElement.Parent:=FSplitRight;
+    else
+      lElement.Parent:=FContainer;
+      if aKind in [OHS_CTRL_CANVAS,OHS_CTRL_TREE,OHS_CTRL_PROPERTIES] then
+        FContainer.AddCSSClass(cOhsTallRowClass);
+    end;
     lControl.FElement:=lElement;
     lElement.FreeNotification(FTop.FWatcher);
     FTop.FAll.Add(lControl);
@@ -1154,7 +1397,13 @@ begin
     if lElement<>nil then
     begin
       lElement.RemoveFreeNotification(FTop.FWatcher);
-      OhsFreeElement(lElement);
+      case FMode of
+        // the groups of a ribbon go with the ribbon
+        opmRibbon: ;
+        opmRibbonGroup: OhsPanelRibbon.RemoveItem(FContainer,lElement);
+      else
+        OhsFreeElement(lElement);
+      end;
     end;
   end;
   FOwn.Clear;

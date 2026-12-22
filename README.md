@@ -309,6 +309,29 @@ The framework has no drawing engine of its own for this. A host sets `OhsCanvasC
 (ohs.plugin.fresnel.canvas) to its own descendant of `TOhsCanvasView`; without one, `AddControl` gives nil. It may
 set `OhsColourClass` too, for a colour picker instead of a plain field.
 
+Level 5 gives a window of a plugin a ribbon and two parts side by side:
+
+```pascal
+Ribbon := Panel.AddControl(OHS_CTRL_RIBBON, 'ribbon', '');
+Group := Ribbon.AsPanel.AddControl(OHS_CTRL_GROUP, '', 'Edit/Tools');      // '<tab>/<group>'
+Button := Group.AsPanel.AddControl(OHS_CTRL_CHECKBOX, 'tool.bar', 'Bar'); // a toggle button
+if Supports(Button, IOhsControlLook, Look) then
+begin
+  Look.SetSize(OHS_SIZE_MEDIUM);
+  Look.SetGlyph(Png, PngSize, OHS_GLYPH_PNG);
+end;
+Split := Panel.AddControl(OHS_CTRL_SPLIT, 'split', '');
+Split.AsPanel.AddControl(OHS_CTRL_CANVAS, 'canvas', '');        // the first: at the left
+Split.AsPanel.AddControl(OHS_CTRL_PROPERTIES, 'properties', ''); // the others: at the right
+Split.SetChecked(False);                                          // hides the part at the right
+```
+
+- A group of a ribbon takes buttons, toggle buttons (`OHS_CTRL_CHECKBOX`), combo boxes, edits and labels.
+- The ribbon is made by the kit in `OhsPanelRibbon` (ohs.plugin.fresnel.panels), which the unit ohs.plugin.fresnel.ribbon
+  sets. Without it a ribbon is a row of captioned groups with ordinary buttons and check boxes.
+- `SetText` of a split sets the width of the part at the right in pixels; the user drags the bar between the parts.
+- A host before level 5 gives nil for both kinds: a plugin can fall back to rows.
+
 ## Demo
 
 `demo\fresnel` has a host with a ribbon, a toolbar, a Gantt chart with a context menu, and a side

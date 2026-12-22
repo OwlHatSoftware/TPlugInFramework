@@ -21,7 +21,10 @@
   ohsRibbon cannot take items, groups or tabs out again. When a plugin goes its
   buttons are hidden and cut off from it, groups and tabs this adapter made are
   hidden when nothing visible is left in them, and a plugin loaded again gets the
-  same group back. }
+  same group back.
+
+  This unit also gives the ribbons of plugin panels (OHS_CTRL_RIBBON): using it sets
+  OhsPanelRibbon of ohs.plugin.fresnel.panels to TOhsPanelRibbon. }
 unit ohs.plugin.fresnel.ribbon;
 
 {$mode Delphi}{$H+}
@@ -31,9 +34,10 @@ interface
 
 uses
   Classes, SysUtils,
-  Fresnel.Classes, Fresnel.DOM, Fresnel.Controls, FCL.Events,
+  Fresnel.Classes, Fresnel.DOM, Fresnel.Controls, Fresnel.Events, FCL.Events,
   ohsribbon.model.sizing, ohsribbon.ui.ribbon,
-  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common;
+  ohs.plugin.api, ohs.plugin.helpers, ohs.plugin.registry, ohs.plugin.fresnel.common,
+  ohs.plugin.fresnel.panels;
 
 type
   TOhsRibbonAdapter = class(TOhsFresnelAdapter)
@@ -65,7 +69,121 @@ type
 
 function OhsRibbonSize(aSize: Integer): TRibbonItemSize;
 
+type
+  { The ribbon of a plugin panel, on ohsRibbon. }
+  TOhsPanelRibbon = class(TOhsPanelRibbonKit)
+  public
+    function CreateRibbon(aOwner: TComponent): TFresnelElement; override;
+    function Group(aRibbon: TFresnelElement; const aTab, aGroup: string): TFresnelElement; override;
+    function AddButton(aGroup: TFresnelElement; const aCaption: string; aToggle: Boolean;
+      aOnClick: TFresnelEventHandler): TTextButton; override;
+    procedure AddControl(aGroup, aControl: TFresnelElement); override;
+    procedure RemoveItem(aGroup, aItem: TFresnelElement); override;
+    function GetCaption(aButton: TTextButton): string; override;
+    procedure SetCaption(aButton: TTextButton; const aCaption: string); override;
+    function GetChecked(aButton: TTextButton): Boolean; override;
+    procedure SetChecked(aButton: TTextButton; aValue: Boolean); override;
+    procedure SetSize(aGroup: TFresnelElement; aButton: TTextButton; aSize: Integer); override;
+  end;
+
 implementation
+
+{ TOhsPanelRibbon }
+
+function TOhsPanelRibbon.CreateRibbon(aOwner: TComponent): TFresnelElement;
+begin
+  Result:=TRibbon.Create(aOwner);
+  // A plugin window has no application menu: no button for it either.
+  TRibbon(Result).ApplicationButton.AddCSSClass(cRibbonHiddenClass);
+end;
+
+function TOhsPanelRibbon.Group(aRibbon: TFresnelElement; const aTab, aGroup: string): TFresnelElement;
+var
+  lRibbon: TRibbon;
+  lTab: TRibbonTab;
+  i: Integer;
+begin
+  lRibbon:=aRibbon as TRibbon;
+  lTab:=nil;
+  for i:=0 to lRibbon.TabCount-1 do
+    if (lRibbon.Tabs[i].ContextName='') and SameText(lRibbon.Tabs[i].Caption,aTab) then
+    begin
+      lTab:=lRibbon.Tabs[i];
+      Break;
+    end;
+  if lTab=nil then
+  begin
+    lTab:=lRibbon.AddTab(aTab);
+    if lRibbon.TabCount=1 then
+      lRibbon.ActiveTab:=lTab;
+  end;
+  for i:=0 to lTab.GroupCount-1 do
+    if SameText(lTab.Groups[i].Caption,aGroup) then
+      Exit(lTab.Groups[i]);
+  Result:=lTab.AddGroup(aGroup);
+end;
+
+function TOhsPanelRibbon.AddButton(aGroup: TFresnelElement; const aCaption: string; aToggle: Boolean;
+  aOnClick: TFresnelEventHandler): TTextButton;
+begin
+  if aToggle then
+    Result:=(aGroup as TRibbonGroup).AddToggle(aCaption,risLarge,aOnClick)
+  else
+    Result:=(aGroup as TRibbonGroup).AddButton(aCaption,risLarge,aOnClick);
+end;
+
+procedure TOhsPanelRibbon.AddControl(aGroup, aControl: TFresnelElement);
+begin
+  (aGroup as TRibbonGroup).AddControl(aControl);
+end;
+
+procedure TOhsPanelRibbon.RemoveItem(aGroup, aItem: TFresnelElement);
+begin
+  (aGroup as TRibbonGroup).RemoveItem(aItem);
+end;
+
+function TOhsPanelRibbon.GetCaption(aButton: TTextButton): string;
+begin
+  if aButton is TRibbonItem then
+    Result:=TRibbonItem(aButton).Caption
+  else
+    Result:=aButton.Caption;
+end;
+
+procedure TOhsPanelRibbon.SetCaption(aButton: TTextButton; const aCaption: string);
+begin
+  if aButton is TRibbonItem then
+    TRibbonItem(aButton).Caption:=aCaption
+  else
+    aButton.Caption:=aCaption;
+end;
+
+function TOhsPanelRibbon.GetChecked(aButton: TTextButton): Boolean;
+begin
+  Result:=(aButton is TRibbonItem) and TRibbonItem(aButton).Checked;
+end;
+
+procedure TOhsPanelRibbon.SetChecked(aButton: TTextButton; aValue: Boolean);
+begin
+  if aButton is TRibbonItem then
+    TRibbonItem(aButton).Checked:=aValue;
+end;
+
+procedure TOhsPanelRibbon.SetSize(aGroup: TFresnelElement; aButton: TTextButton; aSize: Integer);
+var
+  lGroup: TRibbonGroup;
+  lSize: TRibbonItemSize;
+begin
+  if not (aGroup is TRibbonGroup) then
+    Exit;
+  lGroup:=TRibbonGroup(aGroup);
+  lSize:=OhsRibbonSize(aSize);
+  // A large one may become medium when the window narrows; the others stay as asked.
+  if lSize=risLarge then
+    lGroup.SetItemSizes(aButton,lSize,risMedium)
+  else
+    lGroup.SetItemSizes(aButton,lSize,lSize);
+end;
 
 function OhsRibbonSize(aSize: Integer): TRibbonItemSize;
 begin
@@ -333,4 +451,8 @@ begin
   Apply(aItem);
 end;
 
+initialization
+  OhsPanelRibbon:=TOhsPanelRibbon.Create;
+finalization
+  FreeAndNil(OhsPanelRibbon);
 end.
