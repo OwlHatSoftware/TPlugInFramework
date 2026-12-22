@@ -62,7 +62,7 @@ registering adapters.
 | `toolbar:<id>` | `TOhsToolBarAdapter` | A `TButton` (or separator) in a container `TDiv` |
 | `menu:<id>` | `TOhsMenuAdapter` | A `TMenuItem` under a menu item, such as the `Items` of a `TPopupMenu` |
 | `panel:<id>` | `TOhsPanelAdapter` | A `TGroupBox` of controls in a container |
-| `window:[<w>x<h>][,free]` | `TOhsWindowAdapter` | A panel in a window of its own (a Fresnel dialog form); `OHS_EVT_CLOSE` when the user closes it. The host waits until it closes, unless `,free` is given (level 4) |
+| `window:[<w>x<h>][,free]` | `TOhsWindowAdapter` | A panel in a window of its own (a Fresnel dialog form); `OHS_EVT_CLOSE` when the user closes it. The host waits until it closes, unless `,free` is given (level 4). One that is waited for stays above the plugin's window it is opened from |
 | `tab:<id>` | `TOhsTabAdapter` | A panel on a page of its own of a `TPageControl`, named by its caption |
 | `grid:<id>` | `TOhsMultiGridAdapter` | A column on a `TohsMultiGrid` |
 | `gantt:<id>` | `TOhsGanttAdapter` | A column on the table of a `TohsGanttChart` |

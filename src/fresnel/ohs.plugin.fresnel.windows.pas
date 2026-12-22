@@ -50,6 +50,7 @@ type
     FOnIcon: TOhsWindowIconEvent;
     FWindows: TList;
     function Find(aForm: TObject): Integer;
+    function Opener: TFresnelViewport;
     procedure PanelGlyph(aPanel: TObject; const aPng: TBytes);
     procedure FormCloseQuery(Sender: TObject; var aCanClose: Boolean);
     procedure FormClosed(Sender: TObject);
@@ -163,6 +164,14 @@ begin
   Result:=-1;
 end;
 
+// What a window that is waited for goes above: the plugin's window it is opened from, or the host's.
+function TOhsWindowAdapter.Opener: TFresnelViewport;
+begin
+  Result:=OhsEventViewport;
+  if (Result=nil) or (Find(Result)<0) then
+    Result:=FParent;
+end;
+
 function TOhsWindowAdapter.CreatePanel(aItem: TOhsContribution): IOhsPanel;
 var
   lWindow: TOhsWindow;
@@ -198,10 +207,15 @@ begin
   FWindows.Add(lWindow);
   aItem.Element:=lWindow.Content;
   aItem.Data:=lWindow;
-  lWindow.Form.Open(FParent,lWindow.Content);
-  // It stays above the host's window, which no longer waits for it.
   if OhsWindowFree(aItem.Location) then
+  begin
+    lWindow.Form.Open(FParent,lWindow.Content);
+    // It stays above the host's window, which no longer waits for it.
     lWindow.Form.UnregisterModal(lWindow.Form);
+  end
+  else
+    // Above the window it is opened from: that one waits, and would hide it when it is clicked.
+    lWindow.Form.Open(Opener,lWindow.Content);
   // The host's icon until the plugin gives one; the window exists now.
   if Assigned(FOnIcon) then
     FOnIcon(lWindow.Form,nil);
@@ -261,6 +275,7 @@ procedure TOhsWindowAdapter.Remove(aItem: TOhsContribution);
 var
   lWindow: TOhsWindow;
   lForm: TFresnelDialogForm;
+  i: Integer;
 begin
   if not (aItem.Data is TOhsWindow) then
     Exit;
@@ -272,6 +287,10 @@ begin
   lWindow.PanelRef:=nil;
   if lForm<>nil then
   begin
+    // A window opened from this one stays, above what this one was above.
+    for i:=0 to FWindows.Count-1 do
+      if (TOhsWindow(FWindows[i]).Form<>nil) and (TOhsWindow(FWindows[i]).Form.PopupParent=lForm) then
+        TOhsWindow(FWindows[i]).Form.PopupParent:=lForm.PopupParent;
     lForm.OnCloseQuery:=nil;
     lForm.OnClose:=nil;
     // It frees itself, with the content, at the next safe point.

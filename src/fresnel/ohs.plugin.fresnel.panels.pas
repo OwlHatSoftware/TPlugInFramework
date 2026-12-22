@@ -246,7 +246,18 @@ type
     property Container: TFresnelElement read FContainer;
   end;
 
+// The window with the control whose event a plugin handles now; nil outside one. Only to compare: it may be gone.
+function OhsEventViewport: TFresnelViewport;
+
 implementation
+
+var
+  GEventViewport: TFresnelViewport = nil;
+
+function OhsEventViewport: TFresnelViewport;
+begin
+  Result:=GEventViewport;
+end;
 
 type
   { The splitter of OHS_CTRL_SPLIT: the part at the right has the width that was set. }
@@ -281,6 +292,7 @@ end;
 procedure TOhsFresnelControl.Fire(aEvent: Integer);
 var
   lEvents: IOhsControlEvents;
+  lWas: TFresnelViewport;
 begin
   if (FTop=nil) or (FElement=nil) then
     Exit;
@@ -288,12 +300,15 @@ begin
   if lEvents=nil then
     Exit;
   OhsEnterCall;
+  lWas:=GEventViewport;
+  GEventViewport:=FElement.Viewport;
   try
     try
       lEvents.ControlEvent(Self,aEvent);
     except
     end;
   finally
+    GEventViewport:=lWas;
     OhsLeaveCall;
   end;
 end;
